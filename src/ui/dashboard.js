@@ -38,7 +38,7 @@ const VIEWS = {
 const ACCOUNTLESS = ["settings", "diagnostic"];
 
 // Couleur de fil de chaque boutique (ordre d'ajout), d'après les teintures textiles naturelles.
-const DYES = ["#b5401f", "#3d4fb8", "#c28a00", "#2a8a78", "#8e3f8f", "#3b7dd8", "#6b7a2a"];
+const DYES = ["#2d5bff", "#e0582b", "#0f9d74", "#b8860b", "#8b3fd1", "#d63a6a", "#3a8fb7"];
 const dyeOf = (index) => DYES[index % DYES.length];
 
 const LOGO = `<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="6" fill="var(--brand)"/><path fill="#fff" d="M17 48V16h9l12 19V16h9v32h-9L26 29v19Z"/></svg>`;
@@ -77,7 +77,10 @@ async function route() {
   }
 }
 
-$("#brand").innerHTML = `${LOGO}<span>Navette</span>`;
+// « Navette Web » (servie par le serveur) ou « Navette Ext » (extension Chrome), pour savoir où l'on est.
+const EDITION = IS_WEB ? "Web" : "Ext";
+$("#brand").innerHTML = `${LOGO}<span>Navette</span><em class="edition ${EDITION.toLowerCase()}">${EDITION}</em>`;
+document.title = `Navette ${EDITION}`;
 $("#menu").innerHTML = NAV.map(([k, l]) => `<a class="module" href="#${k}" data-view="${k}">${l}</a>`).join("");
 window.addEventListener("hashchange", route);
 if (EMBED)

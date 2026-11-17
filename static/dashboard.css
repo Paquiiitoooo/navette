@@ -22,21 +22,23 @@
 }
 
 :root {
-  --bg: #eff1ee; /* gris lin */
+  --bg: #f2f4f8; /* gris bleuté */
   --surface: #ffffff;
-  --sunken: #f6f7f5; /* en-têtes, zones secondaires */
-  --text: #1d2224;
-  --text-2: #4b5357;
-  --text-3: #7d8588;
-  --line: #dcdfdb;
-  --line-soft: #e9ebe8;
-  --hover: #f2f4f1;
-  --ink: #252b2e; /* boutons principaux */
+  --sunken: #f7f8fb; /* zones secondaires */
+  --text: #161c2d;
+  --text-2: #475069;
+  --text-3: #7b8399;
+  --line: #dde1ea;
+  --line-soft: #eaedf3;
+  --hover: #f1f4fa;
+  --ink: #182239; /* bleu nuit */
   --on-ink: #ffffff;
-  --brand: #d2461d; /* logo uniquement */
-  --link: #2c5c78;
-  --focus: #2c5c78;
-  --thread: #b5401f; /* redéfini en JS selon la boutique active */
+  --accent: #2d5bff; /* bleu électrique : action principale, onglet actif */
+  --on-accent: #ffffff;
+  --brand: #2d5bff;
+  --link: #2449d8;
+  --focus: #2d5bff;
+  --thread: #2d5bff; /* redéfini en JS selon la boutique active */
   --ok: #23774a;
   --warn: #9a5f08;
   --bad: #b3261e;
@@ -49,20 +51,21 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #141819;
-    --surface: #1b2022;
-    --sunken: #171c1d;
-    --text: #e5e9e7;
-    --text-2: #aab3b2;
-    --text-3: #7c8786;
-    --line: #2d3537;
-    --line-soft: #242b2d;
-    --hover: #222a2c;
-    --ink: #e5e9e7;
-    --on-ink: #161a1b;
-    --brand: #ec6236;
-    --link: #8cc1dc;
-    --focus: #8cc1dc;
+    --bg: #10141f;
+    --surface: #171c2a;
+    --sunken: #131826;
+    --text: #e5e9f3;
+    --text-2: #aab2c5;
+    --text-3: #7c859b;
+    --line: #2a3145;
+    --line-soft: #222839;
+    --hover: #1f2537;
+    --ink: #e5e9f3;
+    --on-ink: #121829;
+    --accent: #5b7cff;
+    --brand: #5b7cff;
+    --link: #8fa6ff;
+    --focus: #8fa6ff;
     --ok: #62c48d;
     --warn: #e0a654;
     --bad: #ff8073;
@@ -450,6 +453,60 @@ pre.out { white-space: pre-wrap; max-height: 420px; overflow: auto; font-size: 1
 .embed .welcome { margin-top: 7vh; padding: 0 8px; }
 .embed .welcome h1 { font-size: 23px; }
 .embed .toast { right: 12px; bottom: 12px; max-width: calc(100vw - 24px); }
+
+/* ---------- Finitions (même mise en page : barre du haut et onglets) ---------- */
+
+/* Édition : « Web » (servie par le serveur) ou « Ext » (extension). */
+.brand .edition { font-style: normal; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; line-height: 1; padding: 4px 7px; border-radius: 999px; color: #fff; }
+.brand .edition.web { background: var(--accent); }
+.brand .edition.ext { background: #e0582b; }
+.brand svg rect { fill: var(--ink); }
+
+.topbar { box-shadow: 0 1px 0 var(--line); }
+.topbar .inner { height: 60px; }
+.modules { border-bottom-color: var(--line); box-shadow: 0 6px 16px -14px rgba(22, 28, 45, 0.35); }
+.module { padding: 12px 13px 13px; font-weight: 500; }
+.module::after { height: 3px; left: 13px; right: 13px; }
+.module[aria-current] { font-weight: 650; }
+
+h1 { font-size: 27px; font-weight: 700; letter-spacing: -0.025em; }
+h2 { font-size: 16.5px; font-weight: 650; }
+.page-head { margin-bottom: 26px; }
+
+.panel, .figures, .robot, .lcard, .notice, .review-bar { border-radius: 12px; box-shadow: 0 1px 2px rgba(22, 28, 45, 0.05); }
+.figures > div { padding: 16px 20px 18px; }
+.figures .v { font-size: 30px; font-weight: 700; letter-spacing: -0.03em; }
+.figures > div:first-child .v { color: var(--accent); }
+
+.btn { height: 36px; border-radius: 9px; font-weight: 600; }
+.btn.small { height: 30px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); box-shadow: 0 1px 2px rgba(45, 91, 255, 0.3); }
+.btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
+input, select, textarea { border-radius: 9px; }
+input, select { height: 36px; }
+td input, td select { height: 30px; }
+input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+input[type="checkbox"] { accent-color: var(--accent); }
+.toggle input:checked + .track { background: var(--accent); }
+
+thead th, table > tbody > tr > th { background: var(--surface); font-weight: 600; padding-top: 11px; padding-bottom: 10px; }
+th, td { padding-top: 11px; padding-bottom: 11px; }
+tbody tr:has(input[type="checkbox"]:checked) td { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.thumb { width: 38px; height: 50px; border-radius: 8px; }
+.bulkbar { background: var(--sunken); padding: 10px 16px; }
+.chip { padding: 2px 10px; font-weight: 600; }
+
+.tabs button[aria-selected="true"]::after { height: 3px; background: var(--accent); }
+.bubble.seller { background: var(--ink); border-color: var(--ink); }
+.conv.active { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+.chart .cols i + i, .chart .cols i.net { background: var(--accent); }
+.toast { background: var(--ink); border-radius: 12px; }
+
+@media (max-width: 880px) {
+  .brand .edition { display: inline-block; }
+  h1 { font-size: 23px; }
+  .figures .v { font-size: 25px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .toast, .toggle .track, .toggle .track::after { transition: none; }
