@@ -107,8 +107,10 @@ async function publishOne(uid, entry, cfg) {
     await chrome.storage.local.remove(`acc:${uid}:${payloadKey(entry.id)}`);
     st.count++;
   } catch (e) {
-    await patch({ status: "error", error: e.message });
-    await log(uid, "Publication", `« ${entry.title} » refusée : ${e.message}`, "error");
+    // Refus pour la taille : on note la taille réellement envoyée, pour distinguer « pas de taille » de « taille refusée ».
+    const msg = /"size"|taille/i.test(e.message) ? `${e.message} — taille envoyée : ${payload.sizeId ? `n° ${payload.sizeId}` : "aucune"}, catégorie n° ${payload.catalogId}` : e.message;
+    await patch({ status: "error", error: msg });
+    await log(uid, "Publication", `« ${entry.title} » refusée : ${msg}`, "error");
   }
   st.nextAt = Date.now() + nextDelay(cfg.intervalMinutes);
   await setAcc(uid, STATE, st);

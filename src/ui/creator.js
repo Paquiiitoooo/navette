@@ -1073,8 +1073,18 @@ async function renderQueue() {
     sel.onchange = async () => {
       if (!sel.value) return;
       clearTimeout(queueTimer);
-      await bg("queueSetSize", id, Number(sel.value)).catch((e) => toast(e.message, 6000, "bad"));
-      toast("Taille enregistrée, l'annonce repart dans la file.");
+      sel.disabled = true;
+      try {
+        await bg("queueSetSize", id, Number(sel.value));
+        // Publication tout de suite : on sait immédiatement si Vinted accepte la taille.
+        toast("Taille enregistrée, publication en cours…");
+        const st = await bg("queuePublishNow", id);
+        const e = st?.queue?.find((x) => x.id === id);
+        if (e?.status === "published") toast("Annonce publiée sur Vinted.");
+        else toast(`Toujours refusée : ${e?.error || "erreur inconnue"}`, 10000, "bad");
+      } catch (e) {
+        toast(e.message, 8000, "bad");
+      }
       renderQueue();
     };
   });
