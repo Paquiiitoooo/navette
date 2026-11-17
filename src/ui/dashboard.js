@@ -807,8 +807,8 @@ async function diagnosticView(root, s) {
   const tests = [
     ["Profil", `/users/${uid}`],
     ["Annonces", `/wardrobe/${uid}/items?page=1&per_page=5`],
-    ["Notifications", "/inbox-notifications/v1/notifications?page=1&per_page=5"],
-    ["Notifications (ancienne)", "/notifications?page=1&per_page=5"],
+    ["Notifications", "/web/api/notifications/notifications?page=1&per_page=5"],
+    ["Notifications (ancienne route)", "/notifications?page=1&per_page=5"],
     ["Messagerie", "/inbox?page=1&per_page=5"],
     ["Ventes", "/my_orders?type=sold&status=all&page=1&per_page=5"],
     ["Achats", "/my_orders?type=purchased&status=all&page=1&per_page=5"],

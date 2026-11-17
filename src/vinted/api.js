@@ -13,10 +13,12 @@ export const ROUTES = {
   createItem: () => `/item_upload/items`,
   deleteItem: (id) => `/items/${id}/delete`,
   photos: () => `/photos`,
-  // Vinted a déplacé les notifications vers son service « inbox-notifications » ; l'ancienne route reste en secours.
+  // Notifications (favoris, offres…).
+  // Vinted change régulièrement cette adresse : on essaie la route actuelle du site, puis les anciennes.
   notifications: (page, perPage) => [
-    `/inbox-notifications/v1/notifications?page=${page}&per_page=${perPage}`,
+    `/web/api/notifications/notifications?page=${page}&per_page=${perPage}`,
     `/notifications?page=${page}&per_page=${perPage}`,
+    `/inbox-notifications/v1/notifications?page=${page}&per_page=${perPage}`,
   ],
   inbox: (page, perPage) => `/inbox?page=${page}&per_page=${perPage}`,
   conversation: (id) => `/conversations/${id}`,

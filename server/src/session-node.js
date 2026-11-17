@@ -197,7 +197,8 @@ async function request(uid, method, path, body, retry = true) {
     payload = JSON.stringify(body);
   }
 
-  const res = await sessionFetch(uid, `/api/v2${path}`, { method, headers, body: payload });
+  // Les routes « /web/… » sont celles du site lui-même (hors /api/v2), utilisées par certaines pages récentes.
+  const res = await sessionFetch(uid, path.startsWith("/web/") ? path : `/api/v2${path}`, { method, headers, body: payload });
   const text = await res.text();
   let data;
   try {
