@@ -1,0 +1,30 @@
+# Serveur cloud + Caddy (certificat HTTPS automatique pour votre nom de domaine).
+# 1. Copiez server/.env.example en server/.env et remplissez-le.
+# 2. Faites pointer votre domaine vers l'IP du serveur.
+# 3. docker compose -f server/docker-compose.yml up -d --build
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    env_file: .env
+    volumes:
+      - data:/data
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.10-alpine
+    env_file: .env
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  data:
+  caddy:

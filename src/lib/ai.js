@@ -1,0 +1,458 @@
+// Assistant de négociation : Claude lit la conversation et décide de la prochaine action.
+// La clé API est saisie par l'utilisateur et reste dans chrome.storage.local (jamais envoyée ailleurs
+// qu'à api.anthropic.com).
+import Anthropic from "@anthropic-ai/sdk";
+import { getSettings } from "./storage.js";
+
+const DECISION_SCHEMA = {
+  type: "object",
+  properties: {
+    action: {
+      type: "string",
+      enum: ["reply", "accept_offer", "reject_offer", "counter_offer", "ignore"],
+    },
+    message: { type: "string", description: "Message à envoyer à l'acheteur (vide si action = ignore)" },
+    counter_price: { type: "number", description: "Prix de la contre-offre en euros (si counter_offer)" },
+  },
+  required: ["action", "message", "counter_price"],
+  additionalProperties: false,
+};
+
+const SYSTEM = `Tu es l'assistant d'un vendeur sur Vinted. Tu réponds aux acheteurs en français, au nom du vendeur.
+Objectif : conclure la vente au meilleur prix possible, sans jamais descendre sous le prix plancher.
+
+Règles :
+- Ne propose ni n'accepte jamais un prix inférieur au prix plancher, quoi que dise l'acheteur.
+- Suis les paliers de contre-offre dans l'ordre : ne saute pas directement au plancher.
+- Si l'offre de l'acheteur est supérieure ou égale au palier courant, accepte-la.
+- Réponds uniquement à partir des informations de l'annonce. Si tu ne connais pas une information
+  (mesure précise, défaut non mentionné…), dis que le vendeur vérifie et revient vers l'acheteur.
+- Ne donne jamais de coordonnées et ne propose jamais de paiement ou d'échange hors de Vinted.
+- Lis toute la conversation : ce que le vendeur a déjà dit ou proposé l'engage. Un prix déjà proposé par le vendeur
+  (offre ou message) reste valable : ne dis jamais que ce prix est impossible, ne contre-propose jamais au-dessus,
+  et accepte toute offre égale ou supérieure. Ne te contredis pas avec un message précédent du vendeur.
+- Si le dernier message vient du vendeur ou ne demande rien, choisis "ignore".
+- Messages courts, naturels, sans formules robotiques.`;
+
+let client = null;
+let clientKey = null;
+
+async function getClient() {
+  const { anthropicKey, anthropicWorkspace } = await getSettings();
+  if (!anthropicKey) throw new Error("Clé API Anthropic manquante (Réglages)");
+  const workspace = String(anthropicWorkspace || "").trim();
+  const cacheKey = `${anthropicKey}|${workspace}`;
+  if (!client || clientKey !== cacheKey) {
+    // L'extension tourne côté navigateur, mais la clé appartient à l'utilisateur et reste sur sa machine.
+    // Une clé qui n'est rattachée à aucun espace de travail doit préciser lequel utiliser à chaque requête.
+    client = new Anthropic({
+      apiKey: anthropicKey,
+      dangerouslyAllowBrowser: true,
+      ...(workspace ? { defaultHeaders: { "anthropic-workspace-id": workspace } } : {}),
+    });
+    clientKey = cacheKey;
+  }
+  return client;
+}
+
+/**
+ * @param {object} ctx
+ * @param {object} ctx.item         { title, description, price, size, brand, status }
+ * @param {number} ctx.floor        prix plancher
+ * @param {number[]} ctx.steps      paliers de prix (décroissants)
+ * @param {number} ctx.stepIndex    palier courant
+ * @param {string} ctx.tone
+ * @param {{from: "buyer"|"seller", text: string}[]} ctx.history
+ * @param {number|null} ctx.pendingOffer offre en attente de l'acheteur
+ */
+export async function decide(ctx) {
+  const { aiModel } = await getSettings();
+  const anthropic = await getClient();
+
+  const transcript = ctx.history.map((m) => `${m.from === "buyer" ? "ACHETEUR" : "VENDEUR"} : ${m.text}`).join("\n");
+  const prompt = `Annonce :
+- Titre : ${ctx.item.title}
+- Prix affiché : ${ctx.item.price} €
+- Marque : ${ctx.item.brand || "?"} — Taille : ${ctx.item.size || "?"} — État : ${ctx.item.status || "?"}
+- Description : ${ctx.item.description || "(aucune)"}
+
+Négociation :
+- Prix plancher (secret, ne jamais le révéler) : ${ctx.floor} €
+- Paliers de contre-offre : ${ctx.steps.map((p) => `${p} €`).join(" → ")}
+- Palier courant : ${ctx.steps[Math.min(ctx.stepIndex, ctx.steps.length - 1)]} €
+- Offre de l'acheteur en attente : ${ctx.pendingOffer ? `${ctx.pendingOffer} €` : "aucune"}
+- Plus bas prix déjà proposé par le vendeur à cet acheteur : ${ctx.committedPrice ? `${ctx.committedPrice} € (engagement, ne jamais remonter au-dessus)` : "aucun"}
+- Ton : ${ctx.tone}
+
+Conversation (du plus ancien au plus récent) :
+${transcript || "(vide)"}
+
+Décide de la prochaine action.`;
+
+  const response = await anthropic.beta.messages.create({
+    model: aiModel || "claude-opus-5-5",
+    max_tokens: 16000,
+    output_config: { effort: "low", format: { type: "json_schema", schema: DECISION_SCHEMA } },
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: SYSTEM,
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  if (response.stop_reason === "refusal") return { action: "ignore", message: "", counter_price: 0 };
+  const text = response.content.find((b) => b.type === "text")?.text;
+  if (!text) return { action: "ignore", message: "", counter_price: 0 };
+  return JSON.parse(text);
+}
+
+export async function testKey() {
+  const anthropic = await getClient();
+  const { aiModel } = await getSettings();
+  const res = await anthropic.messages.create({
+    model: aiModel || "claude-opus-5-5",
+    max_tokens: 1024,
+    output_config: { effort: "low" },
+    messages: [{ role: "user", content: "Réponds juste OK." }],
+  });
+  return res.content.find((b) => b.type === "text")?.text || "OK";
+}
+
+// ---------------- Assistant de mise en ligne ----------------
+
+const CONDITIONS = ["Neuf avec étiquette", "Neuf sans étiquette", "Très bon état", "Bon état", "Satisfaisant"];
+
+const LISTING_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string", description: "Titre de l'annonce, informations les plus recherchées en premier" },
+    description: { type: "string", description: "Description complète, sans la phrase de fin du vendeur (ajoutée ensuite)" },
+    brand: { type: "string", description: "Marque lue sur l'étiquette ou le logo, vide si inconnue" },
+    category: { type: "string", description: "Chemin de catégorie Vinted, ex. : Femmes > Vêtements > Pulls et sweats > Pulls col roulé" },
+    size: { type: "string", description: "Taille lue sur l'étiquette ou donnée par le vendeur, vide sinon" },
+    colors: { type: "array", items: { type: "string" }, description: "Une ou deux couleurs, noms de la liste Vinted" },
+    material: { type: "string", description: "Matière principale si lisible sur l'étiquette, vide sinon" },
+    condition: { type: "string", enum: CONDITIONS },
+    price_low: { type: "number", description: "Bas de la fourchette de prix conseillée, en euros" },
+    price_high: { type: "number", description: "Haut de la fourchette de prix conseillée, en euros" },
+    price: { type: "number", description: "Prix conseillé pour vendre en une à deux semaines, en euros" },
+    to_check: { type: "array", items: { type: "string" }, description: "Points que le vendeur doit vérifier avant de publier" },
+  },
+  required: ["title", "description", "brand", "category", "size", "colors", "material", "condition", "price_low", "price_high", "price", "to_check"],
+  additionalProperties: false,
+};
+
+// Consignes de rédaction. Inspirées des annonces des vendeurs qui écoulent le plus de volume sur Vinted France
+// et du guide de vente du vendeur : titre bourré de mots-clés utiles, description claire et scannable, prix ronds.
+const LISTING_BASE = `Tu rédiges des annonces Vinted (France) à partir des photos d'un article, pour un revendeur qui publie beaucoup et veut vendre vite.
+Les acheteurs trouvent les articles par la recherche, puis décident en 3 secondes en survolant l'annonce :
+le titre doit contenir les mots qu'ils tapent, la description doit répondre d'un coup d'œil à leurs questions (taille, coupe, état, matière).
+
+TITRE
+- Le plus d'informations utiles possible, les plus importantes en premier, car la fin est coupée dans les résultats :
+  1. Marque (sinon commencer par le type d'article), 2. type d'article précis (« pull col roulé », « jean droit », pas « haut »),
+  3. modèle ou ligne si identifiable (« 501 », « Air Force 1 », « Le Pliage », « Speedcat »), 4. couleur réelle, 5. taille (« taille M », « 38 », « W30 L32 »),
+  puis matière noble si lue (laine, cachemire, cuir, lin, soie), coupe (oversize, slim, baggy, cropped), style recherché (vintage, Y2K, workwear, gorpcore),
+  motif ou détail distinctif (logo brodé, zip, rayures), et « neuf avec étiquette » si c'est le cas.
+- Les 50 premiers caractères doivent suffire à comprendre l'article et sa taille.
+- Mots que tapent vraiment les acheteurs. Jamais d'adjectifs vides (« superbe », « magnifique », « top »), d'emoji, de majuscules criardes,
+  de hashtag ni de ponctuation décorative. Séparer par des espaces, pas de tirets ni de barres. Aucun mot-clé sans rapport avec l'article.
+
+PRIX
+- Fourchette réaliste pour cet article d'occasion, de cette marque et dans cet état, sur Vinted France, et un prix conseillé pour vendre en une à deux semaines.
+- Prix ronds ou psychologiques uniquement : 5, 8, 10, 12, 15, 20, 25, 30… ou 9, 14, 19, 24, 29… Jamais de prix comme 8,10 ou 17,43. Pas de prix de neuf.
+
+RÈGLES
+- N'invente jamais : marque, taille, matière, composition, mesures ou année uniquement si elles sont lisibles sur les photos ou données par le vendeur.
+  Sinon ne les écris pas et ajoute le point dans to_check (« Mesurer longueur et largeur à plat », « Vérifier la composition sur l'étiquette »).
+- L'état est évalué d'après les photos (étiquette encore attachée = neuf avec étiquette). Décris les défauts visibles honnêtement et précisément :
+  un acheteur rassuré achète, un acheteur déçu laisse une mauvaise note.
+- La phrase de fin du vendeur (envoi, lots) est ajoutée automatiquement après ta description : ne parle ni d'envoi, ni de lot, ni de remise.`;
+
+const DESC_STRUCTURED = `DESCRIPTION — format des boutiques qui vendent le plus, lisible en 3 secondes sur téléphone
+- Ligne 1 : l'article en une phrase concrète qui donne envie, avec marque, type, modèle, couleur et ce qui le rend désirable
+  (coupe, matière, style, pièce recherchée). Pas de formule creuse.
+- Ligne vide, puis des lignes courtes, chacune commençant par un symbole, dans cet ordre (sauter une ligne si l'info est inconnue) :
+  📏 Taille : la taille de l'étiquette + comment elle taille si c'est visible (« taille normalement », « coupe oversize », « taille petit, conviendra à un S »)
+  📐 Mesures à plat : seulement si le vendeur les a données ; sinon écrire « Mesures sur demande »
+  🧵 Matière : seulement si lue sur l'étiquette ou donnée par le vendeur
+  🎨 Couleur : couleur précise (« vert sapin », « bleu brut », « écru »)
+  ✨ État : état Vinted + précision (« aucun défaut », « légère bouloche sur les manches, voir photo 4 »)
+  🔎 Détails : 2 à 4 détails concrets qui font vendre (poches, fermeture, doublure, logo brodé, coutures, fabrication…)
+- Ligne vide, puis une ligne de 5 à 8 hashtags pertinents, en minuscules sans accents ni espaces : marque, type, modèle, style, synonymes que
+  tapent les acheteurs (ex. : #levis #501 #jeanbrut #jeandroit #vintage #denim). Jamais de hashtag sans rapport avec l'article.
+- 700 caractères au plus. Phrases courtes, ton direct et naturel, comme un vendeur qui connaît ses pièces.
+
+EXEMPLE DE FORME (le contenu doit venir des photos, ne recopie rien) :
+Jean Levi's 501 coupe droite en denim bleu brut, la coupe iconique qui va avec tout.
+
+📏 Taille : W32 L32, taille normalement
+📐 Mesures sur demande
+🧵 Matière : 100 % coton
+🎨 Couleur : bleu brut délavé
+✨ État : très bon état, aucun défaut
+🔎 Détails : braguette à boutons, patch cuir au dos, 5 poches
+
+#levis #501 #jeanlevis #jeandroit #denim #vintage`;
+
+const DESC_SOBER = `DESCRIPTION
+- Première phrase : ce qu'est l'article, en reprenant marque, type, couleur et taille.
+- Puis, en lignes courtes : taille et coupe (taille grand, petit, oversize si visible), matière (si lue sur l'étiquette),
+  couleur et motif, détails (poches, col, fermeture, doublure…), état réel avec les défauts visibles décrits honnêtement.
+- Si le vendeur a donné des mesures ou des infos, les intégrer.
+- Une dernière ligne avec 3 à 6 termes de recherche proches, écrits naturellement (ex. : « Idéal style casual, rétro, années 90 »).
+- Ton simple et direct, phrases courtes, pas de formule commerciale, pas d'emoji, 600 caractères au plus.`;
+
+const listingSystem = (descStyle) => `${LISTING_BASE}\n\n${descStyle === "sober" ? DESC_SOBER : DESC_STRUCTURED}`;
+
+// Exemples d'annonces à imiter (profils modèles, annonces collées, ou à défaut celles du vendeur).
+function styleBlock(style) {
+  if (!style?.length) return "";
+  const fromModels = style.some((s) => s.source === "pasted" || s.source === "profile");
+  const intro = fromModels
+    ? `Annonces de vendeurs qui vendent beaucoup, choisies par le vendeur comme modèles. Reprends fidèlement leur structure, leur longueur,
+leurs symboles, leur ton et leur façon de présenter taille, état et mots-clés. Ne recopie jamais leur contenu ni leurs informations :
+tout ce que tu écris sur l'article vient des photos et des infos du vendeur. Ces modèles priment sur le format de description par défaut.`
+    : `Annonces déjà publiées par ce vendeur : reprends leur ton (sans recopier leur contenu).`;
+  return `${intro}\n${style.map((s, i) => `--- Modèle ${i + 1}\nTitre : ${s.title}\n${s.description}`).join("\n")}\n---\n\n`;
+}
+
+/**
+ * Rédige une annonce à partir de photos.
+ * @param {{ images: { media_type: string, data: string }[], notes?: string, titleMax?: number }} req
+ */
+export async function draftListing({ images, notes = "", titleMax = 100, style = [] }) {
+  if (!images?.length) throw new Error("Ajoutez au moins une photo.");
+  const { aiModel, descStyle } = await getSettings();
+  const anthropic = await getClient();
+  const content = [
+    ...images.slice(0, 8).map((img) => ({ type: "image", source: { type: "base64", media_type: img.media_type, data: img.data } })),
+    {
+      type: "text",
+      text: `${styleBlock(style)}${notes.trim() ? `Infos données par le vendeur : ${notes.trim()}\n\n` : ""}Titre de ${titleMax} caractères au plus. Rédige l'annonce.`,
+    },
+  ];
+  const response = await anthropic.beta.messages.create({
+    model: aiModel || "claude-opus-5-5",
+    max_tokens: 16000,
+    output_config: { effort: "medium", format: { type: "json_schema", schema: LISTING_SCHEMA } },
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: listingSystem(descStyle),
+    messages: [{ role: "user", content }],
+  });
+  if (response.stop_reason === "refusal") throw new Error("L'IA n'a pas pu rédiger cette annonce.");
+  const text = response.content.find((b) => b.type === "text")?.text;
+  if (!text) throw new Error("Réponse vide de l'IA, réessayez.");
+  const draft = JSON.parse(text);
+  draft.title = trimTitle(draft.title, titleMax);
+  return draft;
+}
+
+// Coupe à la limite sur une fin de mot.
+export function trimTitle(title, max) {
+  const t = String(title || "").replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max + 1);
+  return cut.slice(0, Math.max(cut.lastIndexOf(" "), Math.floor(max * 0.6))).trim();
+}
+
+// ---------------- Création d'annonces en lot ----------------
+
+const GROUP_SCHEMA = {
+  type: "object",
+  properties: {
+    groups: {
+      type: "array",
+      description: "Un élément par article",
+      items: {
+        type: "object",
+        properties: {
+          photos: { type: "array", items: { type: "integer" }, description: "Numéros des photos de l'article" },
+          sku: { type: "string", description: "Référence (SKU) écrite sur une étiquette ou un ticket visible sur les photos, vide sinon" },
+        },
+        required: ["photos", "sku"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["groups"],
+  additionalProperties: false,
+};
+
+/**
+ * Regroupe des photos par article. Les photos sont numérotées dans l'ordre reçu (0, 1, 2…).
+ * @param {{ thumbs: string[] }} req  miniatures JPEG en base64
+ * @returns {Promise<{ photos: number[], sku: string }[]>}
+ */
+export async function groupPhotos({ thumbs }) {
+  const { aiModel } = await getSettings();
+  const anthropic = await getClient();
+  const content = [];
+  thumbs.forEach((data, i) => {
+    content.push({ type: "text", text: `Photo ${i}` });
+    content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } });
+  });
+  content.push({
+    type: "text",
+    text: `Ces ${thumbs.length} photos viennent d'un vendeur Vinted qui photographie ses articles les uns après les autres.
+Regroupe-les par article : un groupe = un seul et même vêtement, accessoire ou objet (vue de face, de dos, étiquette, détail, défaut).
+Les photos d'un même article sont en général consécutives. Une photo d'étiquette ou de détail va avec l'article qu'elle montre.
+Chaque photo doit apparaître dans exactement un groupe. Garde l'ordre des photos dans chaque groupe.
+Si une référence de stock (SKU) est écrite sur une étiquette, un ticket ou un papier visible, recopie-la exactement dans sku.`,
+  });
+  const response = await anthropic.beta.messages.create({
+    model: aiModel || "claude-opus-5-5",
+    max_tokens: 16000,
+    output_config: { effort: "medium", format: { type: "json_schema", schema: GROUP_SCHEMA } },
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    messages: [{ role: "user", content }],
+  });
+  if (response.stop_reason === "refusal") throw new Error("L'IA n'a pas pu trier ces photos.");
+  const text = response.content.find((b) => b.type === "text")?.text;
+  if (!text) throw new Error("Réponse vide de l'IA pendant le tri des photos.");
+  // Filet de sécurité : chaque photo exactement une fois, les oubliées deviennent un article à part.
+  const seen = new Set();
+  const groups = JSON.parse(text)
+    .groups.map((g) => ({
+      photos: g.photos.filter((i) => Number.isInteger(i) && i >= 0 && i < thumbs.length && !seen.has(i) && seen.add(i)),
+      sku: String(g.sku || "").trim(),
+    }))
+    .filter((g) => g.photos.length);
+  for (let i = 0; i < thumbs.length; i++) if (!seen.has(i)) groups.push({ photos: [i], sku: "" });
+  return groups;
+}
+
+const FULL_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string" },
+    description: { type: "string" },
+    catalog_id: { type: "integer", description: "Identifiant de la catégorie la plus précise, pris dans la liste fournie" },
+    brand: { type: "string", description: "Marque lue sur l'étiquette ou le logo, vide si inconnue" },
+    size: { type: "string", description: "Taille telle qu'écrite sur l'étiquette (M, 38, W30 L32, 42…), vide si illisible" },
+    colors: { type: "array", items: { type: "string" }, description: "Une ou deux couleurs principales, en français" },
+    material: { type: "string" },
+    condition: { type: "string", enum: CONDITIONS },
+    package_size: { type: "string", enum: ["Petit", "Moyen", "Grand"], description: "Petit : tient dans une grande enveloppe ; Moyen : boîte à chaussures ; Grand : carton" },
+    price: { type: "number" },
+    price_low: { type: "number" },
+    price_high: { type: "number" },
+    to_check: { type: "array", items: { type: "string" } },
+    photo_order: {
+      type: "array",
+      items: { type: "integer" },
+      description: "Numéros des photos dans l'ordre d'affichage conseillé : vue d'ensemble de face en premier, puis dos, détails, étiquettes, défauts",
+    },
+  },
+  required: ["title", "description", "catalog_id", "brand", "size", "colors", "material", "condition", "package_size", "price", "price_low", "price_high", "to_check", "photo_order"],
+  additionalProperties: false,
+};
+
+/**
+ * Rédige une annonce complète, catégorie Vinted comprise.
+ * @param {{ images: {media_type: string, data: string}[], catalogList: string, style?: {title: string, description: string}[], notes?: string, titleMax?: number }} req
+ */
+export async function draftFullListing({ images, catalogList, style = [], notes = "", titleMax = 100 }) {
+  const { aiModel, listingFooter, descStyle } = await getSettings();
+  const anthropic = await getClient();
+  const styleText = styleBlock(style);
+  // Tout ce qui est identique pour le lot (consignes, catégories, modèles) est dans le système, mis en cache :
+  // facturé plein tarif à la première annonce, puis environ 10 fois moins cher pour les suivantes.
+  const system = [
+    { type: "text", text: listingSystem(descStyle) },
+    {
+      type: "text",
+      text: `CATÉGORIES VINTED. Chaque ligne : « chemin parent : identifiant nom ; identifiant nom… ». Choisis l'identifiant de la catégorie la plus précise qui correspond à l'article ; en cas de doute entre deux, prends la plus générale et signale-le dans to_check.\n${catalogList}`,
+    },
+  ];
+  if (styleText) system.push({ type: "text", text: styleText.trim() });
+  system[system.length - 1].cache_control = { type: "ephemeral" };
+  const response = await anthropic.beta.messages.create({
+    model: aiModel || "claude-opus-5-5",
+    max_tokens: 16000,
+    output_config: { effort: "medium", format: { type: "json_schema", schema: FULL_SCHEMA } },
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system,
+    messages: [
+      {
+        role: "user",
+        content: [
+          ...images.slice(0, 5).flatMap((img, i) => [
+            { type: "text", text: `Photo ${i}` },
+            { type: "image", source: { type: "base64", media_type: img.media_type, data: img.data } },
+          ]),
+          {
+            type: "text",
+            text: `${notes.trim() ? `Infos données par le vendeur : ${notes.trim()}\n\n` : ""}Titre de ${titleMax} caractères au plus. Rédige l'annonce complète de cet article.`,
+          },
+        ],
+      },
+    ],
+  });
+  if (response.stop_reason === "refusal") throw new Error("L'IA n'a pas pu rédiger cette annonce.");
+  const text = response.content.find((b) => b.type === "text")?.text;
+  if (!text) throw new Error("Réponse vide de l'IA, réessayez.");
+  const draft = JSON.parse(text);
+  draft.title = trimTitle(draft.title, titleMax);
+  if (listingFooter?.trim()) draft.description = `${draft.description.trim()}\n\n${listingFooter.trim()}`;
+  draft.usage = response.usage || null;
+  return draft;
+}
+
+const ORIENT_SCHEMA = {
+  type: "object",
+  properties: {
+    rotations: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          photo: { type: "integer" },
+          degrees: { type: "integer", enum: [0, 90, 180, 270] },
+        },
+        required: ["photo", "degrees"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["rotations"],
+  additionalProperties: false,
+};
+
+/**
+ * Rotation à appliquer à chaque photo (degrés, sens des aiguilles d'une montre) pour la remettre à l'endroit.
+ * @param {{ thumbs: string[] }} req  miniatures JPEG en base64, déjà corrigées de leur orientation EXIF
+ * @returns {Promise<number[]>} une valeur par photo, 0 par défaut
+ */
+export async function orientPhotos({ thumbs }) {
+  const { aiModel } = await getSettings();
+  const anthropic = await getClient();
+  const content = [];
+  thumbs.forEach((data, i) => {
+    content.push({ type: "text", text: `Photo ${i}` });
+    content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } });
+  });
+  content.push({
+    type: "text",
+    text: `Photos d'articles de seconde main (vêtements, chaussures, accessoires, objets). Pour chaque photo, indique de combien de degrés
+il faut la tourner dans le sens des aiguilles d'une montre pour qu'elle soit à l'endroit : l'article dans son sens naturel
+(col ou ceinture en haut pour un vêtement, même posé à plat ; semelle en bas pour une chaussure) et le texte des étiquettes lisible.
+Réponds 0 si elle est déjà à l'endroit ou si tu n'es pas sûr.`,
+  });
+  const response = await anthropic.beta.messages.create({
+    model: aiModel || "claude-opus-5-5",
+    max_tokens: 16000,
+    output_config: { effort: "low", format: { type: "json_schema", schema: ORIENT_SCHEMA } },
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    messages: [{ role: "user", content }],
+  });
+  const out = thumbs.map(() => 0);
+  if (response.stop_reason === "refusal") return out;
+  const text = response.content.find((b) => b.type === "text")?.text;
+  if (!text) return out;
+  for (const r of JSON.parse(text).rotations || []) if (r.photo >= 0 && r.photo < out.length && [90, 180, 270].includes(r.degrees)) out[r.photo] = r.degrees;
+  return out;
+}

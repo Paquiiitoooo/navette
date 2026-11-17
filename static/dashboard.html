@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Navette</title>
+    <link rel="icon" href="icons/32.png" type="image/png" />
+    <link rel="stylesheet" href="dashboard.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="inner">
+          <a class="brand" id="brand" href="#home"></a>
+          <div class="switcher-wrap" id="switcher"></div>
+          <div class="spacer"></div>
+          <div class="tools" id="tools"></div>
+        </div>
+      </header>
+      <nav class="modules" aria-label="Sections"><div class="inner" id="menu"></div></nav>
+      <main class="sheet"><div id="view"></div></main>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="dashboard.js"></script>
+  </body>
+</html>

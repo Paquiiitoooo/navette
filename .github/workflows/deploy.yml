@@ -1,0 +1,94 @@
+# Déploiement automatique : à chaque envoi sur la branche main, GitHub vérifie le code, compile le serveur et
+# l'extension, dépose le serveur sur Plesk puis le redémarre, et contrôle qu'il répond avec la bonne version.
+#
+# Secrets à créer dans GitHub (Settings > Secrets and variables > Actions) :
+#   DEPLOY_HOST          adresse SSH du serveur Plesk (ex. code4u.fr ou son IP)
+#   DEPLOY_USER          utilisateur SSH de l'abonnement Plesk
+#   DEPLOY_PATH          dossier de l'application Node.js (ex. /var/www/vhosts/code4u.fr/navette.code4u.fr)
+#   DEPLOY_SSH_KEY       clé privée SSH de déploiement (la clé publique est ajoutée sur Plesk)
+#   DEPLOY_KNOWN_HOSTS   empreinte du serveur (sortie de : ssh-keyscan -t ed25519 <hôte>)
+# Variable (onglet Variables) :
+#   NAVETTE_URL          adresse publique du serveur (ex. https://navette.code4u.fr)
+name: Déploiement
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Vérification du code
+        run: npm run lint
+      - name: Compilation de l'extension
+        run: npm run build
+      - name: Compilation du serveur
+        run: npm run build:server
+      - name: Archive de l'extension
+        run: cd dist && zip -qr ../navette-extension.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: navette-extension
+          path: navette-extension.zip
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: navette-server
+          path: server/dist/
+          retention-days: 30
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: navette-server
+          path: server-dist
+      - name: Clé SSH
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+      - name: Envoi sur Plesk et redémarrage
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          DIR: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          SSH="ssh -i ~/.ssh/deploy -o BatchMode=yes"
+          # Fichiers déposés sous un autre nom puis renommés : le serveur ne lit jamais un fichier à moitié copié.
+          scp -i ~/.ssh/deploy -o BatchMode=yes server-dist/server.mjs "$USER@$HOST:$DIR/server.mjs.new"
+          scp -i ~/.ssh/deploy -o BatchMode=yes server-dist/app.cjs "$USER@$HOST:$DIR/app.cjs.new"
+          $SSH "$USER@$HOST" "cd '$DIR' && mv server.mjs.new server.mjs && mv app.cjs.new app.cjs && mkdir -p tmp && touch tmp/restart.txt"
+      - name: Contrôle du serveur
+        env:
+          URL: ${{ vars.NAVETTE_URL }}
+          SHA: ${{ github.sha }}
+        run: |
+          want="${SHA:0:7}"
+          for i in $(seq 1 20); do
+            got=$(curl -fsS "$URL/health" | sed -n 's/.*"build":"\([^"]*\)".*/\1/p' || true)
+            if [ "$got" = "$want" ]; then echo "Serveur en ligne, version $got"; exit 0; fi
+            echo "Attente du redémarrage (version actuelle : ${got:-aucune réponse})"
+            sleep 6
+          done
+          echo "Le serveur ne répond pas avec la version $want"
+          exit 1

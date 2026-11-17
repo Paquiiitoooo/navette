@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Navette</title>
+    <link rel="stylesheet" href="dashboard.css" />
+    <style>
+      body { width: 310px; background: var(--surface); }
+      .pop-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 8px; }
+      .pop-head .brand { height: auto; padding: 0; border: 0; color: var(--text); }
+      .pop-head .brand svg { width: 20px; height: 20px; }
+      .pop-head .brand span { font-size: 15px; }
+      .pop-head #month { font-size: 12.5px; color: var(--text-3); }
+      .pop-list { padding: 0 6px 6px; }
+      .pop-acc { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 7px 8px; border: 0; background: none; border-radius: var(--r-ctl); cursor: pointer; text-align: left; }
+      .pop-acc:hover { background: var(--hover); }
+      .pop-acc b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .pop-acc small { display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 12.5px; }
+      .pop-acc .m { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 13.5px; }
+      .pop-empty { padding: 4px 14px 12px; color: var(--text-2); }
+      .pop-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line-soft); background: var(--sunken); }
+    </style>
+  </head>
+  <body>
+    <div class="pop-head">
+      <span class="brand"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="6" fill="var(--brand)"/><path fill="#fff" d="M17 48V16h9l12 19V16h9v32h-9L26 29v19Z"/></svg><span>Navette</span></span>
+      <span id="month"></span>
+    </div>
+    <div class="pop-list" id="content"><div class="pop-empty">Chargement…</div></div>
+    <div class="pop-foot">
+      <span id="run"></span>
+      <button class="btn small primary" id="open">Ouvrir Navette</button>
+    </div>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

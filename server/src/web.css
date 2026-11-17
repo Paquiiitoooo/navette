@@ -1,0 +1,21 @@
+
+/* ---------- Version web (servie par le serveur) : écran de connexion ---------- */
+.web-login {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--bg, #eff1ee);
+}
+.web-login form {
+  width: min(380px, 100%);
+  display: grid;
+  gap: 12px;
+}
+.web-login h1 { margin: 4px 0 0; font-size: 22px; }
+.web-login p { margin: 0; }
+.web-login .brand-line { display: flex; align-items: center; gap: 10px; font-size: 17px; }
+.web-login .bad-text { color: var(--bad, #b3261e); font-weight: 600; }
+.web-login input { width: 100%; }

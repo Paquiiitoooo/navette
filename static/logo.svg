@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Navette">
+  <!-- Monogramme N sur pavé vermillon. -->
+  <rect width="64" height="64" rx="6" fill="#D2461D"/><path fill="#fff" d="M17 48V16h9l12 19V16h9v32h-9L26 29v19Z"/>
+</svg>

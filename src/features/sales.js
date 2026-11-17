@@ -1,0 +1,178 @@
+// Suivi des ventes : récupère achats et ventes, envoie les messages post-vente,
+// gère le stock automatique et la commande automatique des bordereaux.
+import { call } from "../lib/vinted.js";
+import { getAcc, setAcc, getConfig, setConfig, getSettings, log } from "../lib/storage.js";
+import { DAY, humanDelay, renderTemplate, firstName, coverPhoto } from "../lib/util.js";
+import { restore } from "./backup.js";
+import { trackAb } from "./favourites.js";
+import { syncWardrobe } from "./items.js";
+
+export function normalizeOrder(o, type) {
+  return {
+    tid: String(o.transaction_id ?? o.id),
+    conversationId: o.conversation_id ? String(o.conversation_id) : null,
+    title: o.title,
+    itemId: o.item_id ?? o.item?.id ?? null,
+    amount: Number(o.price?.amount ?? o.price ?? 0),
+    currency: o.price?.currency_code || "EUR",
+    date: o.date || o.created_at || o.updated_at,
+    status: o.status || o.transaction_user_status || "",
+    photo: orderPhoto(o) || null,
+    type,
+  };
+}
+
+// La photo d'une commande n'est pas rangée au même endroit selon les versions de Vinted.
+function orderPhoto(o) {
+  const direct = coverPhoto(o) || coverPhoto(o.item) || coverPhoto(o.order?.items?.[0]) || coverPhoto(o.items?.[0]);
+  if (direct) return direct;
+  const img = o.image || o.thumbnail || o.item_photo;
+  return typeof img === "string" ? img : img?.url || o.photo_url || o.thumbnail_url || "";
+}
+
+// Ventes sans photo dans la liste : on la cherche dans la sauvegarde de l'annonce, sinon dans le détail de la
+// transaction (quelques-unes par synchronisation), et on la garde en mémoire pour les fois suivantes.
+async function fillPhotos(uid, orders) {
+  const known = await getAcc(uid, "orderPhotos", {});
+  const backups = await getAcc(uid, "backups", {});
+  let fetched = 0;
+  let changed = false;
+  for (const o of orders) {
+    if (o.photo) continue;
+    if (known[o.tid]) {
+      o.photo = known[o.tid];
+      continue;
+    }
+    const b = o.itemId && backups[o.itemId];
+    let url = b ? coverPhoto(b.details) || b.photos?.[0] || "" : "";
+    if (!url && fetched < 15) {
+      fetched++;
+      const t = await call(uid, "transaction", o.tid).catch(() => null);
+      url = t ? coverPhoto(t.item) || coverPhoto(t.order?.items?.[0]) || coverPhoto(t) : "";
+    }
+    if (url) {
+      o.photo = known[o.tid] = url;
+      changed = true;
+    }
+  }
+  if (changed) await setAcc(uid, "orderPhotos", known);
+}
+
+export async function syncOrders(uid) {
+  const [sold, purchased] = await Promise.all([call(uid, "myOrders", "sold"), call(uid, "myOrders", "purchased")]);
+  const orders = {
+    sold: sold.map((o) => normalizeOrder(o, "sold")),
+    purchased: purchased.map((o) => normalizeOrder(o, "purchased")),
+    syncedAt: Date.now(),
+  };
+  await fillPhotos(uid, orders.sold).catch(() => {});
+  await setAcc(uid, "orders", orders);
+  return orders;
+}
+
+// « À envoyer », « Envoie le colis avant… » ne veulent pas dire que le colis est parti : on les exclut.
+const NOT_YET = /à envoyer|a envoyer|envoyer avant|envoie le colis|to ship|not shipped|bordereau|en attente/i;
+const isShipped = (status) => !NOT_YET.test(status) && /expédié|envoyé|shipped|en transit|en cours de livraison|livré|delivered|en route/i.test(status);
+const isCompleted = (status) => /terminée?|completed|finalisée?|reçu/i.test(status);
+const HOUR = 3600000;
+
+// Un seul passage à la fois par compte : deux passages en parallèle enverraient chacun le même message.
+const running = new Set();
+
+export async function run(uid) {
+  if (running.has(uid)) return;
+  running.add(uid);
+  try {
+    await runOnce(uid);
+  } finally {
+    running.delete(uid);
+  }
+}
+
+async function runOnce(uid) {
+  const cfg = await getConfig(uid);
+  const { delayMin, delayMax } = await getSettings();
+  const orders = await syncOrders(uid);
+  const state = await getAcc(uid, "postSale", { initialized: false, tx: {} });
+
+  // Premier passage : on ne renvoie rien aux anciennes ventes, on les marque comme traitées.
+  if (!state.initialized) {
+    for (const o of orders.sold) state.tx[o.tid] = { seenAt: Date.now(), legacy: true };
+    state.initialized = true;
+    await setAcc(uid, "postSale", state);
+    return;
+  }
+
+  let newSale = false;
+  const seen = new Set();
+  for (const o of orders.sold) {
+    if (seen.has(o.tid)) continue; // une vente listée deux fois par Vinted
+    seen.add(o.tid);
+    const s = (state.tx[o.tid] ??= { seenAt: Date.now() });
+    if (s.legacy) continue;
+
+    try {
+      if (!s.processed) {
+        s.processed = Date.now();
+        newSale = true;
+        await log(uid, "Ventes", `Nouvelle vente : « ${o.title} » (${o.amount} €)`);
+        if (o.conversationId) await trackAb(uid, null, "sold", o.conversationId);
+        if (cfg.stock.enabled) await handleStock(uid, o, cfg);
+        if (cfg.labels.autoOrder) {
+          await call(uid, "orderLabel", o.tid)
+            .then(() => log(uid, "Bordereaux", `Bordereau commandé pour « ${o.title} »`))
+            .catch((e) => log(uid, "Bordereaux", `Commande du bordereau impossible : ${e.message}`, "error"));
+        }
+      }
+
+      if (cfg.postSale.enabled && o.conversationId) {
+        const vars = { prenom: s.buyerName ?? "", article: o.title, prix: o.amount };
+        if (!s.buyerName) {
+          const conv = await call(uid, "conversation", o.conversationId).catch(() => null);
+          s.buyerName = vars.prenom = firstName(conv?.opposite_user);
+        }
+        // Au plus un message par vente et par passage, et au moins une heure entre deux messages : jamais deux
+        // messages d'un coup. Chaque envoi est noté (et enregistré) avant de partir : en cas d'erreur réseau,
+        // on préfère un message manquant à un message en double.
+        const send = async (field, template) => {
+          s[field] = Date.now();
+          await setAcc(uid, "postSale", state);
+          await call(uid, "sendMessage", o.conversationId, renderTemplate(template, vars));
+          await humanDelay(delayMin, delayMax);
+        };
+        const lastSent = Math.max(s.thanksAt || 0, s.shippedAt || 0, s.reviewAt || 0);
+        const quiet = Date.now() - lastSent > HOUR;
+        if (!s.thanksAt && cfg.postSale.thanks) await send("thanksAt", cfg.postSale.thanks);
+        else if (quiet && !s.shippedAt && cfg.postSale.shipped && isShipped(o.status)) await send("shippedAt", cfg.postSale.shipped);
+        else if (quiet && !s.reviewAt && cfg.postSale.review) {
+          const reviewDue = s.thanksAt && Date.now() - s.thanksAt > cfg.postSale.reviewDelayDays * DAY;
+          if (reviewDue || isCompleted(o.status)) await send("reviewAt", cfg.postSale.review);
+        }
+      }
+    } catch (e) {
+      await log(uid, "Ventes", `« ${o.title} » : ${e.message}`, "error");
+    }
+    await setAcc(uid, "postSale", state);
+  }
+  if (newSale) await syncWardrobe(uid).catch(() => {});
+}
+
+// Stock auto : si l'article vendu a encore du stock, on remet une annonce identique en ligne.
+async function handleStock(uid, order, cfg) {
+  const t = await call(uid, "transaction", order.tid).catch(() => null);
+  const itemId = String(t?.item_id ?? t?.item?.id ?? t?.order?.items?.[0]?.id ?? "");
+  const qty = cfg.stock.quantities[itemId];
+  if (!itemId || !qty || qty <= 0) return;
+
+  const backups = await getAcc(uid, "backups", {});
+  if (!backups[itemId]) {
+    await log(uid, "Stock auto", `Pas de sauvegarde pour « ${order.title} », impossible de remettre en ligne`, "error");
+    return;
+  }
+  const created = await restore(uid, itemId);
+  const config = await getConfig(uid);
+  delete config.stock.quantities[itemId];
+  if (qty - 1 > 0) config.stock.quantities[created.id] = qty - 1;
+  await setConfig(uid, config);
+  await log(uid, "Stock auto", `« ${order.title} » remis en ligne, stock restant : ${qty - 1}`);
+}

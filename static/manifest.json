@@ -1,0 +1,120 @@
+{
+  "manifest_version": 3,
+  "name": "Navette",
+  "version": "1.0.0",
+  "description": "Navette fait tourner vos boutiques Vinted : republication, messages aux favoris, négociation, bordereaux, chiffres. Plusieurs comptes, un fil chacun.",
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "alarms",
+    "tabs",
+    "downloads",
+    "cookies",
+    "declarativeNetRequestWithHostAccess",
+    "webRequest",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://*.vinted.fr/*",
+    "https://*.vinted.be/*",
+    "https://*.vinted.es/*",
+    "https://*.vinted.it/*",
+    "https://*.vinted.de/*",
+    "https://*.vinted.nl/*",
+    "https://*.vinted.lu/*",
+    "https://*.vinted.at/*",
+    "https://*.vinted.pt/*",
+    "https://*.vinted.pl/*",
+    "https://*.vinted.cz/*",
+    "https://*.vinted.lt/*",
+    "https://*.vinted.co.uk/*",
+    "https://*.vinted.com/*",
+    "https://*.vinted.net/*",
+    "https://api.anthropic.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.vinted.fr/*",
+        "https://www.vinted.be/*",
+        "https://www.vinted.es/*",
+        "https://www.vinted.it/*",
+        "https://www.vinted.de/*",
+        "https://www.vinted.nl/*",
+        "https://www.vinted.lu/*",
+        "https://www.vinted.at/*",
+        "https://www.vinted.pt/*",
+        "https://www.vinted.pl/*",
+        "https://www.vinted.cz/*",
+        "https://www.vinted.lt/*",
+        "https://www.vinted.co.uk/*",
+        "https://www.vinted.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "dashboard.html",
+        "dashboard.js",
+        "dashboard.css",
+        "icons/*",
+        "logo.svg",
+          "fonts/*"
+      ],
+      "matches": [
+        "https://www.vinted.fr/*",
+        "https://www.vinted.be/*",
+        "https://www.vinted.es/*",
+        "https://www.vinted.it/*",
+        "https://www.vinted.de/*",
+        "https://www.vinted.nl/*",
+        "https://www.vinted.lu/*",
+        "https://www.vinted.at/*",
+        "https://www.vinted.pt/*",
+        "https://www.vinted.pl/*",
+        "https://www.vinted.cz/*",
+        "https://www.vinted.lt/*",
+        "https://www.vinted.co.uk/*",
+        "https://www.vinted.com/*"
+      ]
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Navette",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png"
+    }
+  },
+  "commands": {
+    "toggle-panel": {
+      "suggested_key": {
+        "default": "Alt+Shift+N"
+      },
+      "description": "Ouvrir ou fermer le panneau Navette sur Vinted"
+    }
+  },
+  "options_page": "dashboard.html",
+  "short_name": "Navette",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
+}

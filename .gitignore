@@ -1,0 +1,8 @@
+node_modules/
+dist/
+server/dist/
+server/.gen/
+server/.env
+data/
+*.zip
+.claude/
