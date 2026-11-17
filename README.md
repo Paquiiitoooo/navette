@@ -65,6 +65,13 @@ avoir son propre proxy : toutes ses requêtes vers Vinted sortent alors par celu
    `https://navette.mondomaine.fr/health` pour le relancer après un redémarrage.
 5. Vérifiez que `https://navette.mondomaine.fr/health` répond `{"ok":true,…}`.
 
+**Déploiement automatique** : chaque envoi sur la branche `main` du dépôt GitHub lance `.github/workflows/deploy.yml`.
+GitHub vérifie et compile le code, dépose `server.mjs` et `app.cjs` sur Plesk par SSH, redémarre l'application
+(`tmp/restart.txt`) puis vérifie que `/health` renvoie le commit déployé (`build`). Secrets du dépôt : `DEPLOY_HOST`,
+`DEPLOY_USER` (utilisateur de l'abonnement, shell `/bin/bash`), `DEPLOY_PATH`, `DEPLOY_SSH_KEY` (clé privée dédiée,
+dont la clé publique est dans `~/.ssh/authorized_keys` de l'abonnement) et `DEPLOY_KNOWN_HOSTS` ; variable `NAVETTE_URL`.
+L'extension compilée est jointe à chaque exécution (`navette-extension.zip`), à recharger à la main.
+
 **Dans l'extension** : Réglages, Serveur cloud, adresse et jeton, puis « Connecter le serveur ».
 Ensuite, pour chaque compte : « Envoyer dans le cloud », avec son proxy au format `http://utilisateur:motdepasse@hôte:port`.
 « Vérifier l'IP » montre l'adresse que Vinted voit. « Ramener sur cet ordinateur » rapatrie le compte et ses données.
