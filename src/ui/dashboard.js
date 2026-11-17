@@ -78,7 +78,7 @@ async function route() {
 }
 
 $("#brand").innerHTML = `${LOGO}<span>Navette</span>`;
-$("#menu").innerHTML = NAV.map(([k, l, ic]) => `<a class="module" href="#${k}" data-view="${k}">${icon(ic)}<span>${l}</span></a>`).join("");
+$("#menu").innerHTML = NAV.map(([k, l]) => `<a class="module" href="#${k}" data-view="${k}">${l}</a>`).join("");
 window.addEventListener("hashchange", route);
 if (EMBED)
   window.addEventListener("message", (e) => {
