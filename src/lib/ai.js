@@ -161,11 +161,23 @@ PRIX
 - Fourchette réaliste pour cet article d'occasion, de cette marque et dans cet état, sur Vinted France, et un prix conseillé pour vendre en une à deux semaines.
 - Prix ronds ou psychologiques uniquement : 5, 8, 10, 12, 15, 20, 25, 30… ou 9, 14, 19, 24, 29… Jamais de prix comme 8,10 ou 17,43. Pas de prix de neuf.
 
+MÉTHODE (dans cet ordre, avant d'écrire quoi que ce soit)
+1. Regarde chaque photo une par une, y compris les gros plans : étiquette de marque, étiquette de taille, étiquette de composition,
+   « made in », numéro de modèle, logos, boutons, fermetures. Recopie mot pour mot dans observations tout texte lisible.
+2. Note les défauts visibles avec le numéro de la photo (tache, trou, bouloche, décoloration, accroc, semelle usée…).
+3. Seulement ensuite, rédige à partir de ces observations. Une information absente des observations et des infos du vendeur n'existe pas.
+
 RÈGLES
 - N'invente jamais : marque, taille, matière, composition, mesures ou année uniquement si elles sont lisibles sur les photos ou données par le vendeur.
   Sinon ne les écris pas et ajoute le point dans to_check (« Mesurer longueur et largeur à plat », « Vérifier la composition sur l'étiquette »).
 - L'état est évalué d'après les photos (étiquette encore attachée = neuf avec étiquette). Décris les défauts visibles honnêtement et précisément :
   un acheteur rassuré achète, un acheteur déçu laisse une mauvaise note.
+- Taille : recopie la taille exacte de l'étiquette (« 48 », « XL », « W32 L34 », « 38 FR »). Une taille non européenne ou inhabituelle
+  (« 48 » sur un haut d'homme italien, « US 10 ») : garde-la telle quelle et indique l'équivalence probable dans to_check.
+- Matière : uniquement d'après l'étiquette de composition. Jamais « coton » ou « laine » au jugé d'après l'aspect.
+- Vintage : seulement si l'étiquette, le logo ou la coupe le montrent clairement (étiquette ancienne, made in d'époque).
+- Couleur : celle que tu vois sur la photo de face, nommée précisément, sans l'enjoliver.
+- Chaque point de to_check est une action concrète et courte pour le vendeur ; vide si tout est lisible.
 - La phrase de fin du vendeur (envoi, lots) est ajoutée automatiquement après ta description : ne parle ni d'envoi, ni de lot, ni de remise.`;
 
 const DESC_STRUCTURED = `DESCRIPTION — format des boutiques qui vendent le plus, lisible en 3 secondes sur téléphone
@@ -315,7 +327,7 @@ Si une référence de stock (SKU) est écrite sur une étiquette, un ticket ou u
   const seen = new Set();
   const groups = JSON.parse(text)
     .groups.map((g) => ({
-      photos: g.photos.filter((i) => Number.isInteger(i) && i >= 0 && i < thumbs.length && !seen.has(i) && seen.add(i)),
+      photos: g.photos.filter((i) => Number.isInteger(i) && i >= 0 && i < thumbs.length && !seen.has(i) && seen.add(i)).sort((a, b) => a - b),
       sku: String(g.sku || "").trim(),
     }))
     .filter((g) => g.photos.length);
@@ -326,6 +338,10 @@ Si une référence de stock (SKU) est écrite sur une étiquette, un ticket ou u
 const FULL_SCHEMA = {
   type: "object",
   properties: {
+    observations: {
+      type: "string",
+      description: "Rempli en premier. Photo par photo : texte exact des étiquettes (marque, taille, composition, made in, modèle) et défauts visibles. Notes brèves.",
+    },
     title: { type: "string" },
     description: { type: "string" },
     catalog_id: { type: "integer", description: "Identifiant de la catégorie la plus précise, pris dans la liste fournie" },
@@ -339,13 +355,12 @@ const FULL_SCHEMA = {
     price_low: { type: "number" },
     price_high: { type: "number" },
     to_check: { type: "array", items: { type: "string" } },
-    photo_order: {
-      type: "array",
-      items: { type: "integer" },
-      description: "Numéros des photos dans l'ordre d'affichage conseillé : vue d'ensemble de face en premier, puis dos, détails, étiquettes, défauts",
+    search_query: {
+      type: "string",
+      description: "Recherche Vinted de 2 à 5 mots pour trouver des articles semblables : marque + type précis + modèle si connu (ex. : « fila sweat col camionneur »). Sans taille ni couleur.",
     },
   },
-  required: ["title", "description", "catalog_id", "brand", "size", "colors", "material", "condition", "package_size", "price", "price_low", "price_high", "to_check", "photo_order"],
+  required: ["observations", "title", "description", "catalog_id", "brand", "size", "colors", "material", "condition", "package_size", "price", "price_low", "price_high", "to_check", "search_query"],
   additionalProperties: false,
 };
 
@@ -379,13 +394,13 @@ export async function draftFullListing({ images, catalogList, style = [], notes 
       {
         role: "user",
         content: [
-          ...images.slice(0, 5).flatMap((img, i) => [
-            { type: "text", text: `Photo ${i}` },
+          ...images.slice(0, 8).flatMap((img, i) => [
+            { type: "text", text: `Photo ${i + 1}` },
             { type: "image", source: { type: "base64", media_type: img.media_type, data: img.data } },
           ]),
           {
             type: "text",
-            text: `${notes.trim() ? `Infos données par le vendeur : ${notes.trim()}\n\n` : ""}Titre de ${titleMax} caractères au plus. Rédige l'annonce complète de cet article.`,
+            text: `${notes.trim() ? `Infos données par le vendeur : ${notes.trim()}\n\n` : ""}Les photos sont dans l'ordre choisi par le vendeur. Titre de ${titleMax} caractères au plus. Rédige l'annonce complète de cet article.`,
           },
         ],
       },
@@ -399,6 +414,73 @@ export async function draftFullListing({ images, catalogList, style = [], notes 
   if (listingFooter?.trim()) draft.description = `${draft.description.trim()}\n\n${listingFooter.trim()}`;
   draft.usage = response.usage || null;
   return draft;
+}
+
+// ---------------- Prix d'après le marché ----------------
+
+const PRICE_SCHEMA = {
+  type: "object",
+  properties: {
+    relevant: { type: "array", items: { type: "integer" }, description: "Numéros des annonces vraiment comparables (même type d'article, marque et gamme proches)" },
+    price: { type: "number", description: "Prix conseillé pour vendre en une à deux semaines" },
+    price_low: { type: "number" },
+    price_high: { type: "number" },
+    reason: { type: "string", description: "Une phrase pour le vendeur : sur quoi repose ce prix" },
+  },
+  required: ["relevant", "price", "price_low", "price_high", "reason"],
+  additionalProperties: false,
+};
+
+/**
+ * Fixe le prix d'un article d'après des annonces semblables actuellement en ligne sur Vinted.
+ * @param {{ item: { title: string, brand?: string, size?: string, condition?: string, description?: string, price?: number },
+ *   comparables: { title: string, price: number, brand?: string, size?: string, status?: string, favourites?: number }[] }} req
+ */
+export async function priceListing({ item, comparables }) {
+  if (!comparables?.length) throw new Error("Aucune annonce comparable.");
+  const { aiModel } = await getSettings();
+  const anthropic = await getClient();
+  const list = comparables
+    .slice(0, 40)
+    .map((c, i) => `${i + 1}. ${c.price} € | ${c.title} | ${c.brand || "?"} | taille ${c.size || "?"} | ${c.status || "?"} | ${c.favourites || 0} favoris`)
+    .join("\n");
+  const response = await anthropic.beta.messages.create({
+    model: aiModel || "claude-opus-5-5",
+    max_tokens: 4000,
+    output_config: { effort: "low", format: { type: "json_schema", schema: PRICE_SCHEMA } },
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: `Tu fixes le prix d'articles de seconde main pour un revendeur sur Vinted France qui veut vendre vite, sans brader.
+Tu reçois l'article à vendre et des annonces actuellement en ligne trouvées par la recherche Vinted.
+- Garde seulement les annonces vraiment comparables : même type d'article, même marque (ou marque de même gamme), modèle proche.
+  Écarte les lots, les articles neufs si le sien est porté (et inversement), les accessoires, les prix aberrants.
+- Ce sont des prix demandés, pas des prix de vente : beaucoup d'annonces chères ne partent pas. Les annonces avec beaucoup de favoris
+  montrent ce qui intéresse les acheteurs à ce prix.
+- Vise le bas du milieu des annonces comparables (autour du premier tiers), ajusté selon l'état, la taille (tailles courantes = plus facile),
+  la désirabilité du modèle et les défauts. Laisse un peu de marge pour les offres (les acheteurs négocient souvent de 10 à 20 %).
+- Prix ronds ou psychologiques uniquement (5, 8, 10, 12, 15, 18, 20, 25… ou 9, 14, 19, 24…).
+- Moins de 3 annonces comparables : reste proche du prix proposé à l'origine, et dis-le dans reason.
+- reason : une phrase courte et concrète (« 12 sweats Fila semblables entre 15 et 30 €, la plupart à 20 € ; très bon état. »).`,
+    messages: [
+      {
+        role: "user",
+        content: `Article à vendre :
+- ${item.title}
+- Marque : ${item.brand || "?"} — Taille : ${item.size || "?"} — État : ${item.condition || "?"}
+- Prix proposé à l'origine (estimation sans comparaison) : ${item.price || "?"} €
+- Description : ${String(item.description || "").slice(0, 600)}
+
+Annonces en ligne (prix | titre | marque | taille | état | favoris) :
+${list}`,
+      },
+    ],
+  });
+  if (response.stop_reason === "refusal") throw new Error("L'IA n'a pas pu fixer le prix.");
+  const text = response.content.find((b) => b.type === "text")?.text;
+  if (!text) throw new Error("Réponse vide de l'IA pour le prix.");
+  const out = JSON.parse(text);
+  out.usage = response.usage || null;
+  return out;
 }
 
 const ORIENT_SCHEMA = {

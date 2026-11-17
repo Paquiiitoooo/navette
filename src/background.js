@@ -4,7 +4,7 @@
 import { get, set, getSettings, log, reportError, exportAccount, importAccount, deleteAccountData } from "./lib/storage.js";
 import * as session from "./lib/session.js";
 import { cloudFetch, cloudOp, cloudConfigured } from "./lib/cloud.js";
-import { testKey, draftListing as writeListing, groupPhotos, draftFullListing, orientPhotos } from "./lib/ai.js";
+import { testKey, draftListing as writeListing, groupPhotos, draftFullListing, orientPhotos, priceListing } from "./lib/ai.js";
 import { tickAccount } from "./core/scheduler.js";
 import { accountOps, ACCOUNT_OPS } from "./core/ops.js";
 
@@ -280,6 +280,7 @@ ${listingFooter.trim()}`;
   groupPhotos: (req) => groupPhotos(req),
   orientPhotos: (req) => orientPhotos(req),
   draftFullListing: (req) => draftFullListing(req),
+  priceListing: (req) => priceListing(req),
   async testAiKey() {
     return testKey();
   },

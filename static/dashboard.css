@@ -518,3 +518,31 @@ tbody tr:has(input[type="checkbox"]:checked) td { background: color-mix(in srgb,
   #view { padding: 0; max-width: none; }
   .panel, .figures { border-radius: 0; }
 }
+
+/* ---------- Création : photo en grand, prix comparés ---------- */
+
+.ph .zoom { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 50%; background: rgba(20, 28, 30, 0.72); color: #fff; font-size: 14px; line-height: 26px; text-align: center; opacity: 0; transition: opacity 0.15s; }
+.ph:hover .zoom, .ph:focus-visible .zoom { opacity: 1; }
+@media (hover: none) { .ph .zoom { opacity: 1; } }
+.viewer { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 24px; background: rgba(10, 14, 24, 0.9); overflow: auto; }
+.viewer figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: calc(100vw - 140px); }
+.viewer img { max-width: 100%; max-height: calc(100vh - 90px); object-fit: contain; border-radius: 6px; cursor: zoom-in; background: #222; }
+.viewer.zoomed { align-items: flex-start; justify-content: flex-start; }
+.viewer.zoomed figure { max-width: none; }
+.viewer.zoomed img { max-width: none; max-height: none; cursor: zoom-out; }
+.viewer figcaption { color: #dfe4ee; font-size: 13px; }
+.viewer button { border: 0; background: rgba(255, 255, 255, 0.14); color: #fff; border-radius: 50%; cursor: pointer; }
+.viewer button:hover { background: rgba(255, 255, 255, 0.26); }
+.viewer button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.viewer .v-nav { flex: none; width: 48px; height: 48px; font-size: 30px; line-height: 1; }
+.viewer .v-close { position: fixed; top: 16px; right: 16px; width: 40px; height: 40px; font-size: 18px; }
+@media (max-width: 700px) {
+  .viewer { padding: 12px 4px; gap: 4px; }
+  .viewer figure { max-width: calc(100vw - 92px); }
+  .viewer .v-nav { width: 40px; height: 40px; }
+}
+.price-note { margin: 8px 0 0; }
+.comps { margin-top: 6px; }
+.comps summary { cursor: pointer; color: var(--accent, var(--focus)); }
+.comps ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+.comps a { color: inherit; }

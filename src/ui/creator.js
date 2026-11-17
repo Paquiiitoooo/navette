@@ -83,6 +83,52 @@ function skuFromPath(file) {
   return "";
 }
 
+// ---------- Visionneuse : une photo en grand, pour relire étiquettes et défauts sans reprendre le téléphone ----------
+
+export function openViewer(list, start = 0) {
+  if (!list.length) return;
+  document.querySelector(".viewer")?.remove();
+  let i = Math.max(0, Math.min(start, list.length - 1));
+  const box = document.createElement("div");
+  box.className = "viewer";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  box.setAttribute("aria-label", "Photo agrandie");
+  box.innerHTML = `<button class="v-close" aria-label="Fermer">✕</button>
+    <button class="v-nav v-prev" aria-label="Photo précédente">‹</button>
+    <figure><img alt=""/><figcaption></figcaption></figure>
+    <button class="v-nav v-next" aria-label="Photo suivante">›</button>`;
+  document.body.appendChild(box);
+  const img = box.querySelector("img");
+  const cap = box.querySelector("figcaption");
+  let token = 0;
+  const show = async () => {
+    const p = list[i];
+    const mine = ++token;
+    img.src = p.url; // aperçu immédiat, remplacé par la version nette
+    cap.textContent = `${i + 1} / ${list.length}${p.name ? ` · ${p.name}` : ""}`;
+    box.querySelector(".v-prev").hidden = box.querySelector(".v-next").hidden = list.length < 2;
+    const full = await renderPhoto(p, 1800, 0.9, { portrait: false }).catch(() => null);
+    if (full && mine === token) img.src = full;
+  };
+  const go = (d) => ((i = (i + d + list.length) % list.length), show());
+  const close = () => (box.remove(), document.removeEventListener("keydown", onKey));
+  const onKey = (e) => {
+    if (e.key === "Escape") close();
+    else if (e.key === "ArrowLeft") go(-1);
+    else if (e.key === "ArrowRight") go(1);
+  };
+  document.addEventListener("keydown", onKey);
+  box.onclick = (e) => e.target === box && close();
+  box.querySelector(".v-close").onclick = close;
+  box.querySelector(".v-prev").onclick = () => go(-1);
+  box.querySelector(".v-next").onclick = () => go(1);
+  // Zoom : un clic sur la photo l'affiche en taille réelle (on déplace avec le défilement), un second clic revient.
+  img.onclick = () => box.classList.toggle("zoomed");
+  show();
+  box.querySelector(".v-close").focus();
+}
+
 // ---------- Correspondances avec les listes Vinted ----------
 
 function matchSize(sizes, size) {
@@ -171,7 +217,7 @@ function renderPhotos(root) {
       </div>
       <div class="ph-grid" id="grid">${S.photos
         .map(
-          (p, i) => `<button class="ph ${p.sel ? "sel" : ""}" data-i="${i}" title="${esc(p.name)}"><img src="${p.url}" alt="" loading="lazy"/>${
+          (p, i) => `<button class="ph ${p.sel ? "sel" : ""}" data-i="${i}" title="${esc(p.name)}"><img src="${p.url}" alt="" loading="lazy"/><span class="zoom" data-zoom="${i}" title="Agrandir">⤢</span>${
             p.sku ? `<span class="sku">${esc(p.sku)}</span>` : ""
           }</button>`,
         )
@@ -214,6 +260,7 @@ function renderPhotos(root) {
     (b) =>
       (b.onclick = (e) => {
         const i = Number(b.dataset.i);
+        if (e.target.closest(".zoom")) return openViewer(S.photos, i);
         if (e.shiftKey && last !== null) {
           const [a, z] = [Math.min(last, i), Math.max(last, i)];
           for (let k = a; k <= z; k++) S.photos[k].sel = true;
@@ -479,26 +526,20 @@ async function draft(l) {
   l.error = "";
   renderCard(l);
   try {
-    // 5 photos en 900 px suffisent pour lire étiquettes et défauts, pour moitié moins de jetons qu'en 1092 px.
-    const images = await Promise.all(photosOf(l).slice(0, 5).map(async (p) => ({ media_type: "image/jpeg", data: b64(await renderPhoto(p, 900, 0.82)) })));
+    // Toutes les photos (8 au plus) en 800 px : les étiquettes sont souvent sur les dernières. L'ordre du vendeur
+    // est respecté tel quel : l'IA ne réordonne plus les photos.
+    const images = await Promise.all(photosOf(l).slice(0, 8).map(async (p) => ({ media_type: "image/jpeg", data: b64(await renderPhoto(p, 800, 0.82)) })));
     const d = await bg("draftFullListing", { images, catalogList: catalogList(), style: S.style, notes: l.notes, titleMax: 100 });
-    if (d.usage && S.usage) {
-      S.usage.input += d.usage.input_tokens || 0;
-      S.usage.cacheRead += d.usage.cache_read_input_tokens || 0;
-      S.usage.cacheWrite += d.usage.cache_creation_input_tokens || 0;
-      S.usage.output += d.usage.output_tokens || 0;
-    }
+    addUsage(d.usage);
     l.title = d.title;
     l.description = withSku(d.description, l.sku);
     l.price = d.price;
     l.priceLow = d.price_low;
     l.priceHigh = d.price_high;
+    l.priceNote = "Estimation de l'IA, sans comparaison avec le marché.";
+    l.comparables = [];
     l.toCheck = d.to_check || [];
     l.ai = d;
-    // Ordre des photos conseillé par l'IA (sur les photos qu'elle a vues), les autres gardent leur place à la suite.
-    const seen = l.photoIds.slice(0, 5);
-    const order = [...new Set((d.photo_order || []).filter((i) => Number.isInteger(i) && i >= 0 && i < seen.length))];
-    if (order.length) l.photoIds = [...order.map((i) => seen[i]), ...seen.filter((_, i) => !order.includes(i)), ...l.photoIds.slice(5)];
     const cat = S.ref.catalogs.find((c) => c.id === d.catalog_id);
     if (!cat) l.toCheck.unshift("Catégorie à choisir : l'IA n'a pas trouvé de correspondance exacte.");
     await setCatalog(l, cat || null);
@@ -509,6 +550,7 @@ async function draft(l) {
       l.brandId = match?.id || null;
       l.brandOptions = options;
     }
+    await priceFromMarket(l);
     l.status = "ready";
   } catch (e) {
     l.status = "error";
@@ -517,11 +559,48 @@ async function draft(l) {
   renderCard(l);
 }
 
+function addUsage(u) {
+  if (!u || !S.usage) return;
+  S.usage.input += u.input_tokens || 0;
+  S.usage.cacheRead += u.cache_read_input_tokens || 0;
+  S.usage.cacheWrite += u.cache_creation_input_tokens || 0;
+  S.usage.output += u.output_tokens || 0;
+}
+
+// Prix d'après le marché : annonces semblables en ligne sur Vinted, puis l'IA garde les vraies comparables et fixe
+// le prix. En cas d'échec, le prix estimé à la rédaction reste, signalé comme tel.
+async function priceFromMarket(l) {
+  try {
+    const found = await bg("creatorComparables", { text: l.ai?.search_query || l.title, catalogId: l.catalogId, brandId: l.brandId });
+    if (!found.items.length) {
+      l.priceNote = "Aucune annonce comparable trouvée sur Vinted : prix estimé par l'IA, à vérifier.";
+      return;
+    }
+    const p = await bg("priceListing", {
+      item: { title: l.title, brand: l.brandTitle, size: l.ai?.size, condition: l.ai?.condition, description: l.description, price: l.price },
+      comparables: found.items,
+    });
+    addUsage(p.usage);
+    const keep = (p.relevant || []).map((i) => found.items[i - 1]).filter(Boolean);
+    l.comparables = (keep.length ? keep : found.items).slice(0, 12);
+    if (Number(p.price) > 0) {
+      l.price = p.price;
+      l.priceLow = p.price_low;
+      l.priceHigh = p.price_high;
+    }
+    l.priceNote = p.reason || `D'après ${l.comparables.length} annonces semblables.`;
+  } catch (e) {
+    l.priceNote = `Comparaison des prix impossible (${e.message}) : prix estimé par l'IA, à vérifier.`;
+  }
+}
+
 async function setCatalog(l, cat) {
   l.catalogId = cat?.id || null;
   l.catalogPath = cat?.path || "";
   const details = cat ? await bg("creatorCatalog", cat.id).catch(() => null) : null;
   l.sizes = details?.sizes || [];
+  // Liste des tailles injoignable : Vinted refuserait l'annonce sans taille, on bloque la publication.
+  l.sizesError = !!cat && (!details || details.sizesError);
   l.statuses = details?.statuses || Object.entries(STATUS_IDS).map(([title, id]) => ({ id, title }));
   l.packages = details?.packages || [];
   l.sizeId = matchSize(l.sizes, l.ai?.size)?.id || null;
@@ -543,7 +622,7 @@ function problems(l) {
   const p = [];
   if (!l.title?.trim()) p.push("titre");
   if (!l.catalogId) p.push("catégorie");
-  if (l.sizes.length && !l.sizeId) p.push("taille");
+  if ((l.sizes.length || l.sizesError) && !l.sizeId) p.push(l.sizesError && !l.sizes.length ? "taille (liste des tailles indisponible : rechoisissez la catégorie)" : "taille");
   if (!l.statusId) p.push("état");
   if (!(Number(l.price) > 0)) p.push("prix");
   if (!photosOf(l).length) p.push("photos");
@@ -662,6 +741,17 @@ function renderCard(l) {
         <label class="fld"><span>Colis</span><select class="f-pack">${l.packages.map((z) => `<option value="${z.id}" ${z.id === l.packageSizeId ? "selected" : ""}>${esc(z.title)}</option>`).join("")}</select></label>
         <label class="fld"><span>Prix <em>${l.priceLow ? `conseillé ${eur(l.priceLow)} à ${eur(l.priceHigh)}` : ""}</em></span><div class="unit"><input class="f-price" type="number" step="0.5" min="1" value="${l.price ?? ""}"/><span>€</span></div></label>
       </div>
+      ${l.priceNote ? `<p class="muted small price-note">${esc(l.priceNote)}</p>` : ""}
+      ${
+        l.comparables?.length
+          ? `<details class="comps small"><summary>${l.comparables.length} annonce${l.comparables.length > 1 ? "s" : ""} comparable${l.comparables.length > 1 ? "s" : ""} sur Vinted</summary><ul>${l.comparables
+              .map(
+                (c) =>
+                  `<li><b class="money">${eur(c.price)}</b> ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.title)}</a>` : esc(c.title)} <span class="muted">${esc([c.size, c.status, c.favourites ? `${c.favourites} ♥` : ""].filter(Boolean).join(" · "))}</span></li>`,
+              )
+              .join("")}</ul></details>`
+          : ""
+      }
       ${l.toCheck.length ? `<ul class="tocheck">${l.toCheck.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
       ${prob.length ? `<p class="bad-text small">À compléter avant publication : ${prob.join(", ")}.</p>` : ""}
       <div class="row"><button class="btn small ghost" data-act="redo" title="Refaire l'annonce avec l'IA">Réécrire</button><button class="btn small ghost danger" data-act="del">Supprimer</button></div>
@@ -720,6 +810,14 @@ function bindCommon(el, l) {
         renderReview(S.root);
       }),
   );
+  // Clic sur une miniature : la photo en grand, avec les autres photos de l'annonce.
+  $$(".lph img", el).forEach((img) => {
+    img.style.cursor = "zoom-in";
+    img.onclick = () => {
+      const list = photosOf(l);
+      openViewer(list, list.findIndex((p) => p.id === img.closest(".lph").dataset.photo));
+    };
+  });
   // Glisser-déposer des miniatures pour changer l'ordre (la première est la photo principale).
   let dragged = null;
   $$(".lph[draggable=true]", el).forEach((fig) => {
@@ -945,7 +1043,11 @@ async function renderQueue() {
               (e, i) => `<li data-id="${e.id}">${e.thumb ? `<img src="${e.thumb}" alt=""/>` : `<span class="qthumb"></span>`}
           <span class="qmain"><b>${esc(e.title)}</b><span class="muted small">${esc(e.sku || "")}${e.sku ? " · " : ""}${eur(e.price)}${
             e.status === "published" && e.publishedAt ? ` · publiée ${new Date(e.publishedAt).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : ""
-          }</span>${e.error ? `<span class="bad-text small">${esc(e.error)}</span>` : ""}</span>
+          }</span>${e.error ? `<span class="bad-text small">${esc(e.error)}</span>` : ""}${
+            e.status === "error" && /taille|"size"/i.test(e.error || "")
+              ? `<span class="row small">Taille : <select data-qsize><option value="">Chargement…</option></select></span>`
+              : ""
+          }</span>
           ${chip(e)}
           <span class="qact">${
             e.status === "queued"
@@ -961,6 +1063,21 @@ async function renderQueue() {
   const sw = $(".queue-head input[type=checkbox]", box);
   if (sw) sw.onchange = () => saveQueueCfg({ paused: !sw.checked });
   $$("[data-cfg]", box).forEach((inp) => (inp.onchange = () => saveQueueCfg({ [inp.dataset.cfg]: Number(inp.value) })));
+  // Annonce refusée faute de taille : on choisit la taille ici, puis elle repart dans la file.
+  $$("[data-qsize]", box).forEach(async (sel) => {
+    const id = sel.closest("li").dataset.id;
+    const { sizes, sizeId } = await bg("queueSizes", id).catch(() => ({ sizes: [] }));
+    sel.innerHTML = sizes.length
+      ? `<option value="">À choisir</option>${sizes.map((z) => `<option value="${z.id}" ${z.id === sizeId ? "selected" : ""}>${esc(z.title)}</option>`).join("")}`
+      : `<option value="">Liste indisponible, réessayez plus tard</option>`;
+    sel.onchange = async () => {
+      if (!sel.value) return;
+      clearTimeout(queueTimer);
+      await bg("queueSetSize", id, Number(sel.value)).catch((e) => toast(e.message, 6000, "bad"));
+      toast("Taille enregistrée, l'annonce repart dans la file.");
+      renderQueue();
+    };
+  });
   $$("[data-q]", box).forEach(
     (b) =>
       (b.onclick = async () => {
@@ -982,7 +1099,7 @@ async function renderQueue() {
         renderQueue();
       }),
   );
-  queueTimer = setTimeout(() => S.phase === "photos" && box.isConnected && renderQueue(), 30000);
+  queueTimer = setTimeout(() => S.phase === "photos" && box.isConnected && !document.activeElement?.matches?.("[data-qsize]") && renderQueue(), 30000);
 }
 
 const toggleHtml = (on) =>

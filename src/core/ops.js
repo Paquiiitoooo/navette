@@ -82,6 +82,7 @@ export function accountOps(uid) {
     creatorCatalog: (catalogId) => creator.catalogDetails(uid, catalogId),
     creatorBrand: (name, catalogId) => creator.findBrand(uid, name, catalogId),
     creatorStyle: () => creator.styleExamples(uid),
+    creatorComparables: (q) => creator.comparables(uid, q),
     publishListing: (l) => creator.publishListing(uid, l),
     nextDeposit: () => creator.nextDeposit(uid),
     queueState: () => publishQueue.state(uid),
@@ -89,6 +90,8 @@ export function accountOps(uid) {
     queueRemove: (id) => publishQueue.remove(uid, id),
     queueMove: (id, dir) => publishQueue.move(uid, id, dir),
     queueRetry: (id) => publishQueue.retry(uid, id),
+    queueSizes: (id) => publishQueue.sizesFor(uid, id),
+    queueSetSize: (id, sizeId) => publishQueue.setSize(uid, id, sizeId),
     queuePublishNow: (id) => publishQueue.publishNow(uid, id),
     async queueConfig(patch) {
       const cfg = await getConfig(uid);

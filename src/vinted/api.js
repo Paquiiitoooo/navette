@@ -44,6 +44,14 @@ export const ROUTES = {
   memberItems: (id) => `/wardrobe/${id}/items?page=1&per_page=48&order=relevance`,
   publicItem: (id) => [`/items/${id}/details`, `/items/${id}`],
   packageSizes: (catalogId) => [`/item_upload/package_sizes?catalog_id=${catalogId}`, `/package_sizes`],
+  // Recherche du catalogue (annonces en ligne) : sert à comparer les prix d'articles semblables.
+  search: (q) => {
+    const p = new URLSearchParams({ search_text: q.text || "", per_page: "60", page: "1", order: "relevance" });
+    if (q.catalogId) p.set("catalog_ids", q.catalogId);
+    if (q.brandId) p.set("brand_ids", q.brandId);
+    if (q.statusIds?.length) p.set("status_ids", q.statusIds.join(","));
+    return `/catalog/items?${p}`;
+  },
 };
 
 export class VintedError extends Error {
@@ -372,10 +380,29 @@ export function createClient(transport) {
     return out;
   }
 
+  // Annonces en ligne qui correspondent à une recherche, réduites à ce qui sert à fixer un prix.
+  async function searchItems(q) {
+    const items = (await api.get(ROUTES.search(q))).items || [];
+    const num = (v) => Number(v?.amount ?? v) || 0;
+    return items
+      .map((it) => ({
+        id: it.id,
+        title: it.title || "",
+        price: num(it.price),
+        brand: it.brand_title || it.brand?.title || "",
+        size: it.size_title || it.size?.title || "",
+        status: it.status || it.status_title || "",
+        favourites: it.favourite_count ?? it.favourites_count ?? 0,
+        views: it.view_count ?? 0,
+        url: it.url || "",
+      }))
+      .filter((it) => it.price > 0);
+  }
+
   // Pour l'onglet Diagnostic : appel brut d'une route de lecture.
   async function rawGet(path) {
     return api.get(path);
   }
 
-  return { currentUser, getUser, wardrobe, itemDetails, uploadPhoto, createItem, updateItem, deleteItem, notifications, inbox, conversation, openConversation, sendMessage, sendOffer, answerOfferRequest, myOrders, transaction, labelUrl, labelPdf, orderLabel, catalogs, brands, sizes, colors, statuses, packageSizes, memberListings, rawGet };
+  return { currentUser, getUser, wardrobe, itemDetails, uploadPhoto, createItem, updateItem, deleteItem, notifications, inbox, conversation, openConversation, sendMessage, sendOffer, answerOfferRequest, myOrders, transaction, labelUrl, labelPdf, orderLabel, catalogs, brands, sizes, colors, statuses, packageSizes, memberListings, searchItems, rawGet };
 }

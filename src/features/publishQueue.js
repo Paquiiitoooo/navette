@@ -3,7 +3,7 @@
 // Tourne là où tourne le compte (ordinateur ou serveur), à l'heure du vendeur (fuseau enregistré dans les réglages).
 import { getAcc, setAcc, updateAcc, getConfig, log } from "../lib/storage.js";
 import { uuid } from "../lib/util.js";
-import { publishListing } from "./creator.js";
+import { publishListing, catalogDetails } from "./creator.js";
 
 const INDEX = "publishQueue"; // entrées légères : titre, SKU, prix, miniature, état
 const STATE = "publishState"; // { day, count, nextAt }
@@ -74,6 +74,21 @@ export async function move(uid, id, dir) {
 export async function retry(uid, id) {
   await updateAcc(uid, INDEX, [], (q) => q.map((e) => (e.id === id ? { ...e, status: "queued", error: null } : e)));
   return state(uid);
+}
+
+// Correction d'une annonce refusée faute de taille : liste des tailles de sa catégorie, puis taille choisie.
+export async function sizesFor(uid, id) {
+  const payload = await getAcc(uid, payloadKey(id), null);
+  if (!payload?.catalogId) return { sizes: [], sizeId: null };
+  const d = await catalogDetails(uid, payload.catalogId);
+  return { sizes: d.sizes || [], sizeId: payload.sizeId || null };
+}
+
+export async function setSize(uid, id, sizeId) {
+  const payload = await getAcc(uid, payloadKey(id), null);
+  if (!payload) throw new Error("Brouillon introuvable : retirez cette annonce et recréez-la.");
+  await setAcc(uid, payloadKey(id), { ...payload, sizeId: Number(sizeId) || null });
+  return retry(uid, id);
 }
 
 // Publie une entrée. Compte dans le plafond du jour.

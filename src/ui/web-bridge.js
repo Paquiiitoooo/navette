@@ -149,6 +149,7 @@ const OPS = {
   draftListing: async (req) => api("POST", "/ai/draftListing", { args: [req] }),
   draftFullListing: async (req) => api("POST", "/ai/draftFullListing", { args: [req] }),
   groupPhotos: async (req) => api("POST", "/ai/groupPhotos", { args: [req] }),
+  priceListing: async (req) => api("POST", "/ai/priceListing", { args: [req] }),
   orientPhotos: async (req) => api("POST", "/ai/orientPhotos", { args: [req] }),
   testAiKey: async () => api("POST", "/ai/testKey", { args: [] }),
 

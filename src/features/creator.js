@@ -43,8 +43,9 @@ export async function catalogDetails(uid, catalogId) {
   const all = await getAcc(uid, "creatorCatalogs", {});
   const hit = all[catalogId];
   if (hit && Date.now() - hit.at < WEEK) return hit.data;
+  let sizesError = false;
   const [sizes, statuses, packages] = await Promise.all([
-    call(uid, "sizes", catalogId).catch(() => []),
+    call(uid, "sizes", catalogId).catch(() => ((sizesError = true), [])),
     call(uid, "statuses", catalogId).catch(() => []),
     call(uid, "packageSizes", catalogId).catch(() => []),
   ]);
@@ -53,9 +54,47 @@ export async function catalogDetails(uid, catalogId) {
     statuses: statuses.length ? statuses : DEFAULT_STATUSES,
     packages: packages.length ? packages : DEFAULT_PACKAGES,
   };
+  // Liste des tailles indisponible : on ne la garde pas en mémoire, et l'annonce le signale (Vinted exige la taille).
+  if (sizesError) return { ...data, sizesError: true };
   all[catalogId] = { at: Date.now(), data };
   await setAcc(uid, "creatorCatalogs", all);
   return data;
+}
+
+// Annonces semblables en ligne, pour fixer le prix d'après le marché plutôt qu'au jugé. On cherche d'abord au plus
+// près (même catégorie et même marque), puis on élargit si trop peu de résultats.
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : 0;
+};
+const quantile = (xs, q) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))] : 0;
+};
+
+export async function comparables(uid, { text, catalogId, brandId }) {
+  const q = String(text || "").trim().slice(0, 80);
+  if (!q && !brandId) return { items: [], stats: null, query: "" };
+  const attempts = [
+    { text: q, catalogId, brandId },
+    { text: q, catalogId },
+    { text: q, brandId },
+    { text: q },
+  ].filter((a, i, arr) => arr.findIndex((b) => JSON.stringify(b) === JSON.stringify(a)) === i);
+  const byId = new Map();
+  let used = attempts[0];
+  for (const a of attempts) {
+    const got = await call(uid, "searchItems", a).catch(() => []);
+    for (const it of got) if (!byId.has(it.id)) byId.set(it.id, it);
+    used = a;
+    if (byId.size >= 15) break;
+  }
+  const items = [...byId.values()].slice(0, 40);
+  const prices = items.map((it) => it.price);
+  const stats = prices.length
+    ? { n: prices.length, median: median(prices), p25: quantile(prices, 0.25), p75: quantile(prices, 0.75), min: Math.min(...prices), max: Math.max(...prices) }
+    : null;
+  return { items, stats, query: [used.text, used.catalogId ? "même catégorie" : "", used.brandId ? "même marque" : ""].filter(Boolean).join(", ") };
 }
 
 const norm = (s) =>
