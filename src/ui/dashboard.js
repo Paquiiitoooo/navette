@@ -8,15 +8,15 @@ import { coverPhoto } from "../lib/util.js";
 
 // Modules de la barre de navigation ; Réglages et Diagnostic sont à droite de la barre du haut.
 const NAV = [
-  ["home", "Tableau de bord"],
-  ["items", "Annonces"],
-  ["create", "Créer des annonces"],
-  ["messaging", "Messagerie"],
-  ["automations", "Automatisations"],
-  ["templates", "Programmation"],
-  ["sales", "Ventes"],
-  ["finance", "Finances"],
-  ["backups", "Sauvegardes"],
+  ["home", "Tableau de bord", "house"],
+  ["items", "Annonces", "shirt"],
+  ["create", "Créer des annonces", "plus"],
+  ["messaging", "Messagerie", "messageSquare"],
+  ["automations", "Automatisations", "repeat"],
+  ["templates", "Programmation", "calendarClock"],
+  ["sales", "Ventes", "package"],
+  ["finance", "Finances", "chartColumn"],
+  ["backups", "Sauvegardes", "archive"],
 ];
 const TOOLS = [
   ["settings", "Réglages", "settings"],
@@ -78,7 +78,7 @@ async function route() {
 }
 
 $("#brand").innerHTML = `${LOGO}<span>Navette</span>`;
-$("#menu").innerHTML = NAV.map(([k, l]) => `<a class="module" href="#${k}" data-view="${k}">${l}</a>`).join("");
+$("#menu").innerHTML = NAV.map(([k, l, ic]) => `<a class="module" href="#${k}" data-view="${k}">${icon(ic)}<span>${l}</span></a>`).join("");
 window.addEventListener("hashchange", route);
 if (EMBED)
   window.addEventListener("message", (e) => {

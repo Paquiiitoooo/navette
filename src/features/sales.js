@@ -58,16 +58,36 @@ async function fillPhotos(uid, orders) {
   if (changed) await setAcc(uid, "orderPhotos", known);
 }
 
+// Ventes retirées par le vendeur (sans rapport avec son activité) : rangées à part dans hiddenSold, elles ne
+// comptent plus dans le tableau de bord ni dans les finances. Les messages après-vente les suivent quand même.
+function partition(all, hiddenIds) {
+  const hidden = new Set(hiddenIds.map(String));
+  return { sold: all.filter((o) => !hidden.has(o.tid)), hiddenSold: all.filter((o) => hidden.has(o.tid)) };
+}
+
 export async function syncOrders(uid) {
   const [sold, purchased] = await Promise.all([call(uid, "myOrders", "sold"), call(uid, "myOrders", "purchased")]);
+  const all = sold.map((o) => normalizeOrder(o, "sold"));
+  await fillPhotos(uid, all).catch(() => {});
   const orders = {
-    sold: sold.map((o) => normalizeOrder(o, "sold")),
+    ...partition(all, await getAcc(uid, "hiddenSales", [])),
     purchased: purchased.map((o) => normalizeOrder(o, "purchased")),
     syncedAt: Date.now(),
   };
-  await fillPhotos(uid, orders.sold).catch(() => {});
   await setAcc(uid, "orders", orders);
   return orders;
+}
+
+/** Retire des ventes du tableau de bord et des finances (hide = true), ou les y remet. */
+export async function setSalesHidden(uid, tids, hide = true) {
+  const ids = new Set((await getAcc(uid, "hiddenSales", [])).map(String));
+  for (const t of tids) hide ? ids.add(String(t)) : ids.delete(String(t));
+  await setAcc(uid, "hiddenSales", [...ids]);
+  const orders = await getAcc(uid, "orders", { sold: [], hiddenSold: [], purchased: [] });
+  const next = { ...orders, ...partition([...(orders.sold || []), ...(orders.hiddenSold || [])], [...ids]) };
+  next.sold.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  await setAcc(uid, "orders", next);
+  return next;
 }
 
 // « À envoyer », « Envoie le colis avant… » ne veulent pas dire que le colis est parti : on les exclut.
@@ -97,7 +117,7 @@ async function runOnce(uid) {
 
   // Premier passage : on ne renvoie rien aux anciennes ventes, on les marque comme traitées.
   if (!state.initialized) {
-    for (const o of orders.sold) state.tx[o.tid] = { seenAt: Date.now(), legacy: true };
+    for (const o of [...orders.sold, ...orders.hiddenSold]) state.tx[o.tid] = { seenAt: Date.now(), legacy: true };
     state.initialized = true;
     await setAcc(uid, "postSale", state);
     return;
@@ -105,7 +125,7 @@ async function runOnce(uid) {
 
   let newSale = false;
   const seen = new Set();
-  for (const o of orders.sold) {
+  for (const o of [...orders.sold, ...orders.hiddenSold]) {
     if (seen.has(o.tid)) continue; // une vente listée deux fois par Vinted
     seen.add(o.tid);
     const s = (state.tx[o.tid] ??= { seenAt: Date.now() });

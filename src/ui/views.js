@@ -265,6 +265,7 @@ export async function salesView(root) {
   let orders = await bg("getData", "orders", null);
   if (!orders) orders = await bg("syncOrders");
   const sold = orders.sold;
+  const hiddenSold = orders.hiddenSold || [];
 
   root.innerHTML = `<div class="page-head"><div><h1>Ventes et bordereaux</h1>
       <p class="lede" style="margin:0">Sélectionnez les ventes à expédier pour récupérer tous les bordereaux d'un coup.</p></div>
@@ -276,6 +277,7 @@ export async function salesView(root) {
         <button class="btn primary" id="labels">Télécharger les bordereaux</button>
         <button class="btn" id="order">Commander</button>
         <button class="btn" id="packing">Liste de préparation</button>
+        <button class="btn ghost" id="hide" title="La vente n'est plus comptée dans le tableau de bord ni dans les finances">Retirer</button>
       </div>
       <div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="all" aria-label="Tout sélectionner"/></th><th></th><th>Article</th><th class="num">Prix</th><th>Date</th><th>Statut Vinted</th></tr></thead><tbody>
       ${
@@ -286,6 +288,15 @@ export async function salesView(root) {
           )
           .join("") || `<tr><td colspan="6">${empty("Aucune vente pour l'instant.", "Vos ventes apparaîtront ici après la synchronisation.")}</td></tr>`
       }</tbody></table></div></div>
+    ${
+      hiddenSold.length
+        ? `<div class="section no-print"><button class="link-btn" id="show-hidden">${hiddenSold.length} vente${hiddenSold.length > 1 ? "s" : ""} retirée${hiddenSold.length > 1 ? "s" : ""} du tableau de bord</button>
+      <div class="panel table-wrap" id="hidden-list" hidden style="margin-top:10px"><table><tbody>
+      ${hiddenSold
+        .map((o) => `<tr data-hidden="${o.tid}"><td><b>${esc(o.title)}</b></td><td class="num money">${eur(o.amount)}</td><td class="small">${fmtDate(o.date)}</td><td class="num"><button class="btn small restore">Remettre</button></td></tr>`)
+        .join("")}</tbody></table></div></div>`
+        : ""
+    }
     <div id="print" class="panel pad section" hidden></div>`;
 
   const selected = () => $$("tr[data-tid]", root).filter((tr) => $(".sel", tr).checked).map((tr) => sold.find((o) => o.tid === tr.dataset.tid));
@@ -349,6 +360,24 @@ export async function salesView(root) {
     status(`${files.length} bordereau${files.length > 1 ? "x" : ""} téléchargé${files.length > 1 ? "s" : ""}${failed.length ? `, ${failed.length} en échec` : ""}.`);
     if (failed.length) toast(failed.join("\n"), 12000, "bad");
   };
+
+  // Ventes sans rapport avec l'activité (vente personnelle, par exemple) : retirées des chiffres, pas de Vinted.
+  $("#hide").onclick = async () => {
+    const list = selected();
+    if (!list.length) return toast("Sélectionnez au moins une vente.");
+    await bg("hideSales", list.map((o) => o.tid), true);
+    toast(`${list.length} vente${list.length > 1 ? "s" : ""} retirée${list.length > 1 ? "s" : ""} du tableau de bord et des finances.`);
+    salesView(root);
+  };
+  if ($("#show-hidden")) $("#show-hidden").onclick = () => ($("#hidden-list").hidden = !$("#hidden-list").hidden);
+  $$("[data-hidden] .restore", root).forEach(
+    (b) =>
+      (b.onclick = async () => {
+        await bg("hideSales", [b.closest("tr").dataset.hidden], false);
+        toast("Vente remise dans le tableau de bord.");
+        salesView(root);
+      }),
+  );
 
   $("#order").onclick = async (e) => {
     const list = selected();

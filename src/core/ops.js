@@ -73,6 +73,7 @@ export function accountOps(uid) {
       return cfg.stock.quantities;
     },
     syncOrders: () => sales.syncOrders(uid),
+    hideSales: (tids, hide) => sales.setSalesHidden(uid, tids, hide !== false),
     getExpenses: () => expenses.listExpenses(uid),
     saveExpense: (e) => expenses.saveExpense(uid, e),
     deleteExpense: (id) => expenses.deleteExpense(uid, id),
