@@ -592,14 +592,20 @@ function addUsage(u) {
 // le prix. En cas d'échec, le prix estimé à la rédaction reste, signalé comme tel.
 async function priceFromMarket(l) {
   try {
-    const found = await bg("creatorComparables", { text: l.ai?.search_query || l.title, catalogId: l.catalogId, brandId: l.brandId });
-    if (!found.items.length) {
-      l.priceNote = "Aucune annonce comparable trouvée sur Vinted : prix estimé par l'IA, à vérifier.";
+    // Ventes réelles (référence) et annonces en ligne (concurrence), en parallèle.
+    const [sold, found] = await Promise.all([
+      bg("creatorSold", { catalogId: l.catalogId, brandId: l.brandId, conditionId: l.statusId, sizeId: l.sizeId }).catch(() => []),
+      bg("creatorComparables", { text: l.ai?.search_query || l.title, catalogId: l.catalogId, brandId: l.brandId }).catch(() => ({ items: [] })),
+    ]);
+    l.sold = sold || [];
+    if (!found.items.length && !l.sold.length) {
+      l.priceNote = "Aucun article comparable trouvé sur Vinted : prix estimé par l'IA, à vérifier.";
       return;
     }
     const p = await bg("priceListing", {
       item: { title: l.title, brand: l.brandTitle, size: l.ai?.size, condition: l.ai?.condition, description: l.description, price: l.price },
       comparables: found.items,
+      sold: l.sold,
     });
     addUsage(p.usage);
     const keep = (p.relevant || []).map((i) => found.items[i - 1]).filter(Boolean);
@@ -763,8 +769,17 @@ function renderCard(l) {
       </div>
       ${l.priceNote ? `<p class="muted small price-note">${esc(l.priceNote)}</p>` : ""}
       ${
+        l.sold?.length
+          ? `<details class="comps small"><summary>${l.sold.length} article${l.sold.length > 1 ? "s" : ""} semblable${l.sold.length > 1 ? "s" : ""} vendu${l.sold.length > 1 ? "s" : ""} (prix réels)</summary><ul>${[...l.sold]
+              .sort((a, b) => a.price - b.price)
+              .slice(0, 20)
+              .map((c) => `<li><b class="money">${eur(c.price)}</b> ${esc(c.title)} <span class="muted">${esc([c.size, c.status].filter(Boolean).join(" · "))}</span></li>`)
+              .join("")}</ul></details>`
+          : ""
+      }
+      ${
         l.comparables?.length
-          ? `<details class="comps small"><summary>${l.comparables.length} annonce${l.comparables.length > 1 ? "s" : ""} comparable${l.comparables.length > 1 ? "s" : ""} sur Vinted</summary><ul>${l.comparables
+          ? `<details class="comps small"><summary>${l.comparables.length} annonce${l.comparables.length > 1 ? "s" : ""} comparable${l.comparables.length > 1 ? "s" : ""} en ligne</summary><ul>${l.comparables
               .map(
                 (c) =>
                   `<li><b class="money">${eur(c.price)}</b> ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.title)}</a>` : esc(c.title)} <span class="muted">${esc([c.size, c.status, c.favourites ? `${c.favourites} ♥` : ""].filter(Boolean).join(" · "))}</span></li>`,

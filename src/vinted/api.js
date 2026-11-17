@@ -461,10 +461,40 @@ export function createClient(transport) {
     return parseCatalogPage(html);
   }
 
+  // Articles semblables réellement VENDUS (service utilisé par le formulaire de Vinted pour conseiller un prix).
+  // Même catégorie, marque, état et, si possible, même taille.
+  async function soldItems({ catalogId, brandId, conditionId, sizeId }) {
+    if (!transport.suggestions || !catalogId) return [];
+    const ask = (attributes) =>
+      transport.suggestions("/item_upload/items/similar_sold_items", {
+        category_id: Number(catalogId),
+        brand_id: brandId ? Number(brandId) : null,
+        condition_id: conditionId ? Number(conditionId) : null,
+        price_from: "1.0",
+        price_to: "1000.0",
+        currency_code: "EUR",
+        model_metadata: null,
+        image_metadata: [],
+        upload_session_id: crypto.randomUUID(),
+        attributes,
+      });
+    const byId = new Map();
+    const add = (d) => {
+      for (const it of d?.items || []) {
+        const [size = "", condition = ""] = String(it.item_box?.second_line || "").split(" · ");
+        const price = Number(it.price?.amount) || 0;
+        if (price > 0 && !byId.has(it.id)) byId.set(it.id, { id: it.id, title: it.title || "", price, brand: it.item_box?.first_line || "", size, status: condition, sold: true });
+      }
+    };
+    if (sizeId) add(await ask([{ code: "size", value: [Number(sizeId)] }]).catch(() => null));
+    if (byId.size < 10) add(await ask([]));
+    return [...byId.values()];
+  }
+
   // Pour l'onglet Diagnostic : appel brut d'une route de lecture.
   async function rawGet(path) {
     return api.get(path);
   }
 
-  return { currentUser, getUser, wardrobe, itemDetails, uploadPhoto, createItem, updateItem, deleteItem, notifications, inbox, conversation, openConversation, sendMessage, sendOffer, answerOfferRequest, myOrders, transaction, labelUrl, labelPdf, orderLabel, catalogs, brands, sizes, colors, statuses, packageSizes, memberListings, searchItems, rawGet };
+  return { currentUser, getUser, wardrobe, itemDetails, uploadPhoto, createItem, updateItem, deleteItem, notifications, inbox, conversation, openConversation, sendMessage, sendOffer, answerOfferRequest, myOrders, transaction, labelUrl, labelPdf, orderLabel, catalogs, brands, sizes, colors, statuses, packageSizes, memberListings, searchItems, soldItems, rawGet };
 }

@@ -436,13 +436,17 @@ const PRICE_SCHEMA = {
  * @param {{ item: { title: string, brand?: string, size?: string, condition?: string, description?: string, price?: number },
  *   comparables: { title: string, price: number, brand?: string, size?: string, status?: string, favourites?: number }[] }} req
  */
-export async function priceListing({ item, comparables }) {
-  if (!comparables?.length) throw new Error("Aucune annonce comparable.");
+export async function priceListing({ item, comparables = [], sold = [] }) {
+  if (!comparables?.length && !sold?.length) throw new Error("Aucune annonce comparable.");
   const { aiModel } = await getSettings();
   const anthropic = await getClient();
   const list = comparables
     .slice(0, 40)
     .map((c, i) => `${i + 1}. ${c.price} € | ${c.title} | ${c.brand || "?"} | taille ${c.size || "?"} | ${c.status || "?"} | ${c.favourites || 0} favoris`)
+    .join("\n");
+  const soldList = sold
+    .slice(0, 40)
+    .map((c, i) => `V${i + 1}. ${c.price} € | ${c.title} | ${c.brand || "?"} | taille ${c.size || "?"} | ${c.status || "?"}`)
     .join("\n");
   const response = await anthropic.beta.messages.create({
     model: aiModel || "claude-opus-5-5",
@@ -451,7 +455,10 @@ export async function priceListing({ item, comparables }) {
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
     system: `Tu fixes le prix d'articles de seconde main pour un revendeur sur Vinted France qui veut vendre vite, sans brader.
-Tu reçois l'article à vendre et des annonces actuellement en ligne trouvées par la recherche Vinted.
+Tu reçois l'article à vendre, des articles semblables RÉELLEMENT VENDUS récemment (fournis par Vinted, même catégorie, marque et état)
+et des annonces actuellement en ligne (la concurrence).
+- Les prix de vente réels sont la référence principale : ils disent ce que les acheteurs paient vraiment. Les annonces en ligne
+  servent seulement à situer la concurrence (un prix bien au-dessus des ventes réelles ne partira pas vite).
 - Garde seulement les annonces vraiment comparables : même type d'article, même marque (ou marque de même gamme), modèle proche.
   Écarte les lots, les articles neufs si le sien est porté (et inversement), les accessoires, les prix aberrants.
 - Ce sont des prix demandés, pas des prix de vente : beaucoup d'annonces chères ne partent pas. Les annonces avec beaucoup de favoris
@@ -459,7 +466,9 @@ Tu reçois l'article à vendre et des annonces actuellement en ligne trouvées p
 - Vise le bas du milieu des annonces comparables (autour du premier tiers), ajusté selon l'état, la taille (tailles courantes = plus facile),
   la désirabilité du modèle et les défauts. Laisse un peu de marge pour les offres (les acheteurs négocient souvent de 10 à 20 %).
 - Prix ronds ou psychologiques uniquement (5, 8, 10, 12, 15, 18, 20, 25… ou 9, 14, 19, 24…).
-- Moins de 3 annonces comparables : reste proche du prix proposé à l'origine, et dis-le dans reason.
+- Moins de 3 éléments comparables au total : reste proche du prix proposé à l'origine, et dis-le dans reason.
+- relevant : numéros des annonces EN LIGNE vraiment comparables (pas les ventes V…).
+- reason : mentionne d'abord les ventes réelles quand il y en a (« 15 sweats Fila vendus entre 4 et 12 €, médiane 7 € ; … »).
 - reason : une phrase courte et concrète (« 12 sweats Fila semblables entre 15 et 30 €, la plupart à 20 € ; très bon état. »).`,
     messages: [
       {
@@ -470,8 +479,11 @@ Tu reçois l'article à vendre et des annonces actuellement en ligne trouvées p
 - Prix proposé à l'origine (estimation sans comparaison) : ${item.price || "?"} €
 - Description : ${String(item.description || "").slice(0, 600)}
 
+Articles semblables vendus (prix de vente | titre | marque | taille | état) :
+${soldList || "(aucun)"}
+
 Annonces en ligne (prix | titre | marque | taille | état | favoris) :
-${list}`,
+${list || "(aucune)"}`,
       },
     ],
   });

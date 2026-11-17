@@ -77,6 +77,12 @@ const quantile = (xs, q) => {
   return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))] : 0;
 };
 
+// Articles semblables vendus récemment (prix réels de vente, d'après Vinted).
+export async function soldComparables(uid, q) {
+  const items = await call(uid, "soldItems", q).catch(() => []);
+  return items.slice(0, 40);
+}
+
 export async function comparables(uid, { text, catalogId, brandId }) {
   const q = String(text || "").trim().slice(0, 80);
   if (!q && !brandId) return { items: [], stats: null, query: "" };

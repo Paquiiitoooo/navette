@@ -276,6 +276,17 @@ async function download(uid, url) {
   return { status: res.status, contentType: res.headers.get("content-type") || "", base64: btoa(bin) };
 }
 
+// Service de suggestions du formulaire de mise en ligne (prix, articles vendus), hébergé sur api.<domaine>.
+async function suggestions(uid, path, body) {
+  const acc = await getAccount(uid);
+  const url = `https://api.${baseDomain(acc.domain)}/upload-form-suggestions${path}`;
+  const init = { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) };
+  const res = (await isBrowserAccount(acc)) ? await fetch(url, { ...init, credentials: "include" }) : await fetch(markUrl(acc, url), { ...init, credentials: "omit" });
+  const text = await res.text();
+  if (!res.ok) throw new VintedError(res.status, text.slice(0, 200), path);
+  return JSON.parse(text);
+}
+
 // Page HTML du site (la recherche n'existe plus qu'en page web). Compte du navigateur : cookies du navigateur.
 async function page(uid, path) {
   const acc = await getAccount(uid);
@@ -291,7 +302,7 @@ const clients = new Map();
 
 export function client(uid) {
   uid = String(uid);
-  if (!clients.has(uid)) clients.set(uid, createClient({ uid, request: (m, p, b) => request(uid, m, p, b), download: (url) => download(uid, url), page: (p) => page(uid, p) }));
+  if (!clients.has(uid)) clients.set(uid, createClient({ uid, request: (m, p, b) => request(uid, m, p, b), download: (url) => download(uid, url), page: (p) => page(uid, p), suggestions: (p, b) => suggestions(uid, p, b) }));
   return clients.get(uid);
 }
 

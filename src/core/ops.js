@@ -83,6 +83,7 @@ export function accountOps(uid) {
     creatorBrand: (name, catalogId) => creator.findBrand(uid, name, catalogId),
     creatorStyle: () => creator.styleExamples(uid),
     creatorComparables: (q) => creator.comparables(uid, q),
+    creatorSold: (q) => creator.soldComparables(uid, q),
     publishListing: (l) => creator.publishListing(uid, l),
     nextDeposit: () => creator.nextDeposit(uid),
     queueState: () => publishQueue.state(uid),
