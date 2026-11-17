@@ -236,6 +236,14 @@ async function download(uid, url) {
   return { status: res.status, contentType: res.headers.get("content-type") || "", base64: buf.toString("base64") };
 }
 
+// Page HTML du site (la recherche n'existe plus qu'en page web), avec la session et le proxy du compte.
+async function page(uid, path) {
+  const res = await sessionFetch(uid, path, { headers: { accept: "text/html,application/xhtml+xml" } });
+  const text = await res.text();
+  if (!res.ok) throw new VintedError(res.status, text.slice(0, 200), path);
+  return text;
+}
+
 const clients = new Map();
 
 export function client(uid) {

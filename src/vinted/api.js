@@ -44,15 +44,51 @@ export const ROUTES = {
   memberItems: (id) => `/wardrobe/${id}/items?page=1&per_page=48&order=relevance`,
   publicItem: (id) => [`/items/${id}/details`, `/items/${id}`],
   packageSizes: (catalogId) => [`/item_upload/package_sizes?catalog_id=${catalogId}`, `/package_sizes`],
-  // Recherche du catalogue (annonces en ligne) : sert à comparer les prix d'articles semblables.
+  // Recherche du catalogue : page web (l'ancienne route /catalog/items répond 404). Sert à comparer les prix.
   search: (q) => {
-    const p = new URLSearchParams({ search_text: q.text || "", per_page: "60", page: "1", order: "relevance" });
-    if (q.catalogId) p.set("catalog_ids", q.catalogId);
-    if (q.brandId) p.set("brand_ids", q.brandId);
-    if (q.statusIds?.length) p.set("status_ids", q.statusIds.join(","));
-    return `/catalog/items?${p}`;
+    const p = new URLSearchParams({ search_text: q.text || "", order: "relevance" });
+    if (q.catalogId) p.append("catalog[]", q.catalogId);
+    if (q.brandId) p.append("brand_ids[]", q.brandId);
+    return `/catalog?${p}`;
   },
 };
+
+const decodeHtml = (s) =>
+  s
+    .replace(/&quot;/g, '"')
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;|\u00a0/g, " ");
+
+/** Articles d'une page de recherche Vinted (HTML). */
+export function parseCatalogPage(html) {
+  const out = new Map();
+  const re = /<a [^>]*href="([^"]*\/items\/(\d+)[^"]*)"[^>]*title="([^"]+)"/g;
+  for (let m; (m = re.exec(html)); ) {
+    const [, href, id, raw] = m;
+    if (out.has(id)) continue;
+    const t = decodeHtml(raw);
+    const field = (name) => t.match(new RegExp(`,\\s*${name}\\s*:\\s*([^,]+)`, "i"))?.[1].trim() || "";
+    const prices = [...t.matchAll(/(\d+(?:[.,]\d+)?)\s*€/g)].map((x) => Number(x[1].replace(",", ".")));
+    if (!prices.length) continue;
+    // Nombre de favoris : bouton du même article, avant le lien de l'article suivant.
+    const end = html.indexOf("/items/", m.index + m[0].length);
+    const fav = html.slice(m.index, end < 0 ? m.index + 4000 : end).match(/favoris par (\d+) utilisat/)?.[1];
+    out.set(id, {
+      id,
+      title: t.split(/,\s*(?:Marque|Brand|État|Condition|Taille|Size)\s*:/i)[0].trim(),
+      price: prices[0],
+      brand: field("Marque") || field("Brand"),
+      size: field("Taille") || field("Size"),
+      status: field("État") || field("Condition"),
+      favourites: Number(fav || 0),
+      url: href.startsWith("http") ? href.split("?")[0] : `https://www.vinted.fr${href.split("?")[0]}`,
+    });
+  }
+  return [...out.values()];
+}
 
 export class VintedError extends Error {
   constructor(status, body, path) {
@@ -381,22 +417,12 @@ export function createClient(transport) {
   }
 
   // Annonces en ligne qui correspondent à une recherche, réduites à ce qui sert à fixer un prix.
+  // Chaque article de la page porte un lien dont le titre résume tout :
+  // « Sweat Fila bleu, Marque: FILA, État: Très bon état, Taille: L, 12.00 €, 13.30 € » (prix, puis prix avec protection).
   async function searchItems(q) {
-    const items = (await api.get(ROUTES.search(q))).items || [];
-    const num = (v) => Number(v?.amount ?? v) || 0;
-    return items
-      .map((it) => ({
-        id: it.id,
-        title: it.title || "",
-        price: num(it.price),
-        brand: it.brand_title || it.brand?.title || "",
-        size: it.size_title || it.size?.title || "",
-        status: it.status || it.status_title || "",
-        favourites: it.favourite_count ?? it.favourites_count ?? 0,
-        views: it.view_count ?? 0,
-        url: it.url || "",
-      }))
-      .filter((it) => it.price > 0);
+    if (!transport.page) return [];
+    const html = await transport.page(ROUTES.search(q));
+    return parseCatalogPage(html);
   }
 
   // Pour l'onglet Diagnostic : appel brut d'une route de lecture.

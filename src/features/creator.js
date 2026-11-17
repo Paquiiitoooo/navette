@@ -42,7 +42,7 @@ export async function reference(uid) {
 export async function catalogDetails(uid, catalogId) {
   const all = await getAcc(uid, "creatorCatalogs", {});
   const hit = all[catalogId];
-  if (hit && Date.now() - hit.at < WEEK) return hit.data;
+  if (hit && Date.now() - hit.at < WEEK && (hit.data.sizes?.length || hit.sizesOk)) return hit.data;
   let sizesError = false;
   const [sizes, statuses, packages] = await Promise.all([
     call(uid, "sizes", catalogId).catch(() => ((sizesError = true), [])),
@@ -56,7 +56,7 @@ export async function catalogDetails(uid, catalogId) {
   };
   // Liste des tailles indisponible : on ne la garde pas en mémoire, et l'annonce le signale (Vinted exige la taille).
   if (sizesError) return { ...data, sizesError: true };
-  all[catalogId] = { at: Date.now(), data };
+  all[catalogId] = { at: Date.now(), data, sizesOk: true };
   await setAcc(uid, "creatorCatalogs", all);
   return data;
 }

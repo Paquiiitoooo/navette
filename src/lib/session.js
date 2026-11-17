@@ -276,11 +276,22 @@ async function download(uid, url) {
   return { status: res.status, contentType: res.headers.get("content-type") || "", base64: btoa(bin) };
 }
 
+// Page HTML du site (la recherche n'existe plus qu'en page web). Compte du navigateur : cookies du navigateur.
+async function page(uid, path) {
+  const acc = await getAccount(uid);
+  const res = (await isBrowserAccount(acc))
+    ? await fetch(`https://${acc.domain}${path}`, { credentials: "include", headers: { accept: "text/html" } })
+    : await fetch(markUrl(acc, path), { credentials: "omit", cache: "no-store", headers: { accept: "text/html" } });
+  const text = await res.text();
+  if (!res.ok) throw new VintedError(res.status, text.slice(0, 200), path);
+  return text;
+}
+
 const clients = new Map();
 
 export function client(uid) {
   uid = String(uid);
-  if (!clients.has(uid)) clients.set(uid, createClient({ uid, request: (m, p, b) => request(uid, m, p, b), download: (url) => download(uid, url) }));
+  if (!clients.has(uid)) clients.set(uid, createClient({ uid, request: (m, p, b) => request(uid, m, p, b), download: (url) => download(uid, url), page: (p) => page(uid, p) }));
   return clients.get(uid);
 }
 
