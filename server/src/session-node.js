@@ -248,6 +248,6 @@ const clients = new Map();
 
 export function client(uid) {
   uid = String(uid);
-  if (!clients.has(uid)) clients.set(uid, createClient({ uid, request: (m, p, b) => request(uid, m, p, b), download: (url) => download(uid, url) }));
+  if (!clients.has(uid)) clients.set(uid, createClient({ uid, request: (m, p, b) => request(uid, m, p, b), download: (url) => download(uid, url), page: (p) => page(uid, p) }));
   return clients.get(uid);
 }
