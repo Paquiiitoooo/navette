@@ -5,6 +5,8 @@ import { getAcc, setAcc, getSettings, log } from "../lib/storage.js";
 import { setMeta } from "./items.js";
 
 const WEEK = 7 * 86400000;
+// v2 : tailles du nouveau formulaire de Vinted (les anciennes en mémoire ne sont plus valables).
+const CAT_KEY = "creatorCatalogs2";
 
 // Valeurs utilisées quand Vinted ne renvoie pas ces listes : ce sont les identifiants du formulaire de Vinted.
 export const DEFAULT_STATUSES = [
@@ -40,24 +42,27 @@ export async function reference(uid) {
 
 // Tailles, états et formats de colis d'une catégorie.
 export async function catalogDetails(uid, catalogId) {
-  const all = await getAcc(uid, "creatorCatalogs", {});
+  const all = await getAcc(uid, CAT_KEY, {});
   const hit = all[catalogId];
   if (hit && Date.now() - hit.at < WEEK && (hit.data.sizes?.length || hit.sizesOk)) return hit.data;
   let sizesError = false;
-  const [sizes, statuses, packages] = await Promise.all([
-    call(uid, "sizes", catalogId).catch(() => ((sizesError = true), [])),
+  const [sz, statuses, packages] = await Promise.all([
+    call(uid, "sizes", catalogId).catch(() => ((sizesError = true), { sizes: [] })),
     call(uid, "statuses", catalogId).catch(() => []),
     call(uid, "packageSizes", catalogId).catch(() => []),
   ]);
+  const sizes = sz.sizes || [];
   const data = {
     sizes,
+    sizeRequired: !!sz.sizeRequired,
+    materials: sz.materials || [],
     statuses: statuses.length ? statuses : DEFAULT_STATUSES,
     packages: packages.length ? packages : DEFAULT_PACKAGES,
   };
   // Liste des tailles indisponible : on ne la garde pas en mémoire, et l'annonce le signale (Vinted exige la taille).
   if (sizesError) return { ...data, sizesError: true };
   all[catalogId] = { at: Date.now(), data, sizesOk: true };
-  await setAcc(uid, "creatorCatalogs", all);
+  await setAcc(uid, CAT_KEY, all);
   return data;
 }
 
@@ -180,6 +185,7 @@ export async function publishListing(uid, l) {
     brand_id: l.brandId || null,
     brand: l.brandId ? null : l.brand || null,
     size_id: l.sizeId || null,
+    material_ids: (l.materialIds || []).filter(Boolean).slice(0, 3),
     status_id: l.statusId,
     color_ids: (l.colorIds || []).filter(Boolean).slice(0, 2),
     package_size_id: l.packageSizeId,

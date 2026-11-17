@@ -209,7 +209,12 @@ export function createClient(transport) {
   async function createItem(src, photoSources, price) {
     const photoIds = [];
     for (const p of photoSources) photoIds.push(await uploadPhoto(p));
-    const data = await api.post(ROUTES.createItem(), buildItemPayload(src, { photoIds, price }));
+    const body = buildItemPayload(src, { photoIds, price });
+    // Le formulaire de Vinted n'envoie plus size_id ni status_id : taille, état et matière passent par item_attributes.
+    body.item.size_id = null;
+    body.item.status_id = null;
+    if (src.material_ids?.length) body.item.item_attributes.push({ code: "material", ids: src.material_ids.map(Number) });
+    const data = await api.post(ROUTES.createItem(), body);
     return data.item;
   }
 
@@ -379,9 +384,40 @@ export function createClient(transport) {
     return list.map((b) => ({ id: b.id, title: b.title }));
   }
 
+  // Attributs du formulaire de mise en ligne pour une catégorie (taille, état, matière…), comme le site de Vinted.
+  // Les tailles y ont de nouveaux identifiants (ex. L = 1740), différents des anciens « size_groups » que Vinted
+  // ne reconnaît plus à la création d'une annonce.
+  async function uploadAttributes(catalogId) {
+    const d = await api.post("/item_upload/attributes", { attributes: [{ code: "category", value: [Number(catalogId)] }] });
+    return d.attributes || [];
+  }
+
+  // Options d'un attribut, aplaties : { id, title, group }. Les groupes (S/M/L, EU, FR…) gardent leur nom.
+  function flattenOptions(options, group = "") {
+    const out = [];
+    for (const o of options || []) {
+      if (o.type === "group" || o.options?.length) out.push(...flattenOptions(o.options, o.title || group));
+      else out.push({ id: o.id, title: o.title, group });
+    }
+    return out;
+  }
+
   async function sizes(catalogId) {
-    const groups = await firstOk(ROUTES.sizeGroups(catalogId), (d) => d.size_groups);
-    return groups.flatMap((g) => (g.sizes || []).map((sz) => ({ id: sz.id, title: sz.title || sz.size })));
+    try {
+      const attrs = await uploadAttributes(catalogId);
+      const size = attrs.find((a) => a.code === "size");
+      const material = attrs.find((a) => a.code === "material");
+      return {
+        sizes: flattenOptions(size?.configuration?.options).map((o) => ({ id: o.id, title: o.group && !o.title.startsWith(o.group) && o.group !== "S/M/L" ? `${o.group} ${o.title}` : o.title, group: o.group })),
+        sizeRequired: !!size?.configuration?.required,
+        materials: flattenOptions(material?.configuration?.options).map((o) => ({ id: o.id, title: o.title })),
+        source: "attributes",
+      };
+    } catch {
+      // Ancienne route, au cas où : ses identifiants peuvent être refusés à la création.
+      const groups = await firstOk(ROUTES.sizeGroups(catalogId), (d) => d.size_groups);
+      return { sizes: groups.flatMap((g) => (g.sizes || []).map((sz) => ({ id: sz.id, title: sz.title || sz.size }))), sizeRequired: false, materials: [], source: "legacy" };
+    }
   }
 
   const simple = (key) => (d) => (d[key] || []).map((x) => ({ id: x.id, title: x.title || x.name }));

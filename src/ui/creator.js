@@ -142,6 +142,27 @@ function matchSize(sizes, size) {
     null
   );
 }
+// Options de taille regroupées comme sur Vinted (S/M/L, EU, FR, UK…).
+function sizeOptions(sizes, selected) {
+  const groups = new Map();
+  for (const z of sizes) {
+    const g = z.group || "";
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(`<option value="${z.id}" ${z.id === selected ? "selected" : ""}>${esc(z.title)}</option>`);
+  }
+  return [...groups].map(([g, opts]) => (g && groups.size > 1 ? `<optgroup label="${esc(g)}">${opts.join("")}</optgroup>` : opts.join(""))).join("");
+}
+
+// Matières Vinted lues dans la composition (« 80 % coton, 20 % polyester » → Coton, Polyester).
+const matchMaterials = (materials, text) => {
+  const n = norm(text);
+  if (!n || !materials?.length) return [];
+  return materials
+    .filter((m) => norm(m.title).length > 2 && new RegExp(`(^| )${norm(m.title)}( |$)`).test(n))
+    .slice(0, 3)
+    .map((m) => m.id);
+};
+
 const matchColors = (colors, names) =>
   names
     .map((name) => colors.find((c) => norm(c.title) === norm(name)) || colors.find((c) => norm(c.title).includes(norm(name)) || norm(name).includes(norm(c.title))))
@@ -599,6 +620,7 @@ async function setCatalog(l, cat) {
   l.catalogPath = cat?.path || "";
   const details = cat ? await bg("creatorCatalog", cat.id).catch(() => null) : null;
   l.sizes = details?.sizes || [];
+  l.materialIds = matchMaterials(details?.materials, l.ai?.material);
   // Liste des tailles injoignable : Vinted refuserait l'annonce sans taille, on bloque la publication.
   l.sizesError = !!cat && (!details || details.sizesError);
   l.statuses = details?.statuses || Object.entries(STATUS_IDS).map(([title, id]) => ({ id, title }));
@@ -727,9 +749,7 @@ function renderCard(l) {
       <div class="fgrid">
         <label class="fld"><span>Marque</span><input class="f-brand" list="brands-${l.key}" value="${esc(l.brandTitle || "")}" placeholder="Sans marque"/>
           <datalist id="brands-${l.key}">${l.brandOptions.map((b) => `<option value="${esc(b.title)}"></option>`).join("")}</datalist></label>
-        <label class="fld"><span>Taille</span><select class="f-size" ${l.sizes.length ? "" : "disabled"}><option value="">${l.sizes.length ? "À choisir" : "Sans taille"}</option>${l.sizes
-          .map((z) => `<option value="${z.id}" ${z.id === l.sizeId ? "selected" : ""}>${esc(z.title)}</option>`)
-          .join("")}</select></label>
+        <label class="fld"><span>Taille</span><select class="f-size" ${l.sizes.length ? "" : "disabled"}><option value="">${l.sizes.length ? "À choisir" : "Sans taille"}</option>${sizeOptions(l.sizes, l.sizeId)}</select></label>
         <label class="fld"><span>État</span><select class="f-status"><option value="">À choisir</option>${l.statuses.map((z) => `<option value="${z.id}" ${z.id === l.statusId ? "selected" : ""}>${esc(z.title)}</option>`).join("")}</select></label>
         <label class="fld"><span>Couleurs</span><span class="row" style="flex-wrap:nowrap">${[0, 1]
           .map(
@@ -940,6 +960,7 @@ async function payloadOf(l, quality) {
     brandId: l.brandId,
     brand: l.brandTitle,
     sizeId: l.sizeId,
+    materialIds: l.materialIds || [],
     statusId: l.statusId,
     colorIds: l.colorIds,
     packageSizeId: l.packageSizeId,
@@ -1068,7 +1089,7 @@ async function renderQueue() {
     const id = sel.closest("li").dataset.id;
     const { sizes, sizeId } = await bg("queueSizes", id).catch(() => ({ sizes: [] }));
     sel.innerHTML = sizes.length
-      ? `<option value="">À choisir</option>${sizes.map((z) => `<option value="${z.id}" ${z.id === sizeId ? "selected" : ""}>${esc(z.title)}</option>`).join("")}`
+      ? `<option value="">À choisir</option>${sizeOptions(sizes, sizeId)}`
       : `<option value="">Liste indisponible, réessayez plus tard</option>`;
     sel.onchange = async () => {
       if (!sel.value) return;
