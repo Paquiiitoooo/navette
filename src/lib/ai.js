@@ -185,7 +185,7 @@ const DESC_STRUCTURED = `DESCRIPTION — format des boutiques qui vendent le plu
   (coupe, matière, style, pièce recherchée). Pas de formule creuse.
 - Ligne vide, puis des lignes courtes, chacune commençant par un symbole, dans cet ordre (sauter une ligne si l'info est inconnue) :
   📏 Taille : la taille de l'étiquette + comment elle taille si c'est visible (« taille normalement », « coupe oversize », « taille petit, conviendra à un S »)
-  📐 Mesures à plat : seulement si le vendeur les a données ; sinon écrire « Mesures sur demande »
+  📐 Mesures à plat : seulement si le vendeur les a données ; sinon pas de ligne de mesures du tout (jamais « mesures sur demande », qui pousse à poser la question au lieu d'acheter)
   🧵 Matière : seulement si lue sur l'étiquette ou donnée par le vendeur
   🎨 Couleur : couleur précise (« vert sapin », « bleu brut », « écru »)
   ✨ État : état Vinted + précision (« aucun défaut », « légère bouloche sur les manches, voir photo 4 »)
@@ -198,7 +198,6 @@ EXEMPLE DE FORME (le contenu doit venir des photos, ne recopie rien) :
 Jean Levi's 501 coupe droite en denim bleu brut, la coupe iconique qui va avec tout.
 
 📏 Taille : W32 L32, taille normalement
-📐 Mesures sur demande
 🧵 Matière : 100 % coton
 🎨 Couleur : bleu brut délavé
 ✨ État : très bon état, aucun défaut
