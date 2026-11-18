@@ -1039,6 +1039,170 @@ function queueSummary(st) {
   return "Prochaine publication dans la minute.";
 }
 
+// Miniature (200 px) d'une photo en data URL, pour la liste de la file.
+async function thumbOf(dataUrl) {
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode();
+  const k = Math.min(1, 200 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * k);
+  c.height = Math.round(img.height * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.7);
+}
+
+// Fenêtre de modification d'une annonce de la file (avant publication).
+async function editQueued(id) {
+  clearTimeout(queueTimer);
+  document.querySelector(".qmodal-back")?.remove();
+  const back = document.createElement("div");
+  back.className = "qmodal-back";
+  back.innerHTML = `<div class="qmodal" role="dialog" aria-modal="true" aria-label="Modifier l'annonce"><p class="muted"><span class="spinner"></span> Chargement…</p></div>`;
+  document.body.appendChild(back);
+  const box = back.firstElementChild;
+  const onKey = (e) => e.key === "Escape" && close();
+  const close = () => {
+    back.remove();
+    document.removeEventListener("keydown", onKey);
+    renderQueue();
+  };
+  document.addEventListener("keydown", onKey);
+  back.onclick = (e) => e.target === back && close();
+
+  let draft;
+  try {
+    draft = await bg("queueDraft", id);
+  } catch (e) {
+    box.innerHTML = `<p class="bad-text">${esc(e.message)}</p><div class="row"><button class="btn" data-close>Fermer</button></div>`;
+    box.querySelector("[data-close]").onclick = close;
+    return;
+  }
+  const p = draft.payload;
+  const d = draft.details || {};
+  const sizes = d.sizes || [];
+  const statuses = d.statuses || [];
+  const packages = d.packages || [];
+  const colors = S.ref?.colors || [];
+  let order = p.photos.map((_, i) => i);
+  let brandOptions = [];
+  const brandState = { id: p.brandId || null, title: p.brand || "" };
+
+  box.innerHTML = `<div class="qm-head"><h2>Modifier l'annonce</h2><button class="btn ghost small" data-close aria-label="Fermer">✕</button></div>
+    ${draft.entry.error ? `<p class="bad-text small">${esc(draft.entry.error)}</p>` : ""}
+    <div class="qm-photos"></div>
+    <label class="fld"><span>Titre <em class="qm-count"></em></span><input class="q-title" maxlength="100" value="${esc(p.title)}"/></label>
+    <label class="fld"><span>Description</span><textarea class="q-desc" rows="8">${esc(p.description)}</textarea></label>
+    <div class="fgrid">
+      <label class="fld"><span>Marque</span><input class="q-brand" list="q-brands" value="${esc(p.brand || "")}" placeholder="Sans marque"/><datalist id="q-brands"></datalist></label>
+      <label class="fld"><span>Taille</span><select class="q-size" ${sizes.length ? "" : "disabled"}><option value="">${sizes.length ? "À choisir" : "Sans taille"}</option>${sizeOptions(sizes, p.sizeId)}</select></label>
+      <label class="fld"><span>État</span><select class="q-status"><option value="">À choisir</option>${statuses.map((z) => `<option value="${z.id}" ${z.id === p.statusId ? "selected" : ""}>${esc(z.title)}</option>`).join("")}</select></label>
+      ${
+        colors.length
+          ? `<label class="fld"><span>Couleurs</span><span class="row" style="flex-wrap:nowrap">${[0, 1]
+              .map(
+                (k) => `<select class="q-color" data-k="${k}"><option value="">${k ? "Aucune" : "À choisir"}</option>${colors
+                  .map((c) => `<option value="${c.id}" ${c.id === (p.colorIds || [])[k] ? "selected" : ""}>${esc(c.title)}</option>`)
+                  .join("")}</select>`,
+              )
+              .join("")}</span></label>`
+          : ""
+      }
+      <label class="fld"><span>Colis</span><select class="q-pack">${packages.map((z) => `<option value="${z.id}" ${z.id === p.packageSizeId ? "selected" : ""}>${esc(z.title)}</option>`).join("")}</select></label>
+      <label class="fld"><span>Prix</span><div class="unit"><input class="q-price" type="number" step="0.5" min="1" value="${p.price ?? ""}"/><span>€</span></div></label>
+    </div>
+    <div class="qm-foot"><button class="btn ghost" data-close>Annuler</button><span class="spacer"></span>
+      <button class="btn" data-save>Enregistrer</button><button class="btn primary" data-save="now">Enregistrer et publier</button></div>`;
+
+  const $q = (s) => box.querySelector(s);
+  const count = () => ($q(".qm-count").textContent = `${$q(".q-title").value.length} / 100`);
+  $q(".q-title").oninput = count;
+  count();
+
+  const drawPhotos = () => {
+    $q(".qm-photos").innerHTML = order
+      .map(
+        (pi, k) => `<figure data-k="${k}"><img src="${p.photos[pi]}" alt="Photo ${k + 1}"/>
+          <div class="qm-pbar"><button class="btn ghost small" data-pm="left" ${k ? "" : "disabled"} aria-label="Avancer la photo">‹</button>
+          <button class="btn ghost small danger" data-pm="del" ${order.length > 1 ? "" : "disabled"} aria-label="Retirer la photo">✕</button>
+          <button class="btn ghost small" data-pm="right" ${k < order.length - 1 ? "" : "disabled"} aria-label="Reculer la photo">›</button></div></figure>`,
+      )
+      .join("");
+    box.querySelectorAll("[data-pm]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          const k = Number(b.closest("figure").dataset.k);
+          if (b.dataset.pm === "del") order.splice(k, 1);
+          else {
+            const j = k + (b.dataset.pm === "left" ? -1 : 1);
+            [order[k], order[j]] = [order[j], order[k]];
+          }
+          drawPhotos();
+        }),
+    );
+    box.querySelectorAll(".qm-photos img").forEach(
+      (img, k) => (img.onclick = () => openViewer(order.map((pi, n) => ({ url: p.photos[pi], file: null, name: `Photo ${n + 1}` })), k)),
+    );
+  };
+  drawPhotos();
+
+  // Marque : suggestions Vinted pendant la frappe ; une marque absente de la liste part comme texte libre, vide = « Sans marque ».
+  let brandTimer;
+  $q(".q-brand").oninput = (e) => {
+    const v = e.target.value;
+    brandState.title = v;
+    brandState.id = (brandOptions.find((b) => b.title === v) || {}).id || null;
+    clearTimeout(brandTimer);
+    if (v.trim().length < 2 || brandState.id) return;
+    brandTimer = setTimeout(async () => {
+      const { match, options } = await bg("creatorBrand", v, p.catalogId).catch(() => ({ match: null, options: [] }));
+      brandOptions = options;
+      if (match && norm(match.title) === norm(brandState.title)) brandState.id = match.id;
+      $q("#q-brands").innerHTML = options.map((b) => `<option value="${esc(b.title)}"></option>`).join("");
+    }, 300);
+  };
+
+  box.querySelectorAll("[data-close]").forEach((b) => (b.onclick = close));
+  box.querySelectorAll("[data-save]").forEach(
+    (b) =>
+      (b.onclick = async () => {
+        const changes = {
+          title: $q(".q-title").value,
+          description: $q(".q-desc").value,
+          price: Number($q(".q-price").value),
+          brandId: brandState.id,
+          brand: brandState.title.trim(),
+          sizeId: Number($q(".q-size").value) || null,
+          statusId: Number($q(".q-status").value) || p.statusId,
+          packageSizeId: Number($q(".q-pack").value) || p.packageSizeId,
+        };
+        if (colors.length) changes.colorIds = [...box.querySelectorAll(".q-color")].map((s) => Number(s.value)).filter(Boolean);
+        const moved = order.length !== p.photos.length || order.some((pi, k) => pi !== k);
+        if (moved) {
+          changes.photoOrder = order;
+          if (order[0] !== 0) changes.thumb = await thumbOf(p.photos[order[0]]).catch(() => undefined);
+        }
+        if (sizes.length && d.sizeRequired && !changes.sizeId) return toast("Choisissez une taille : Vinted l'exige pour cette catégorie.", 6000, "bad");
+        box.querySelectorAll("button").forEach((x) => (x.disabled = true));
+        try {
+          await bg("queueUpdate", id, changes);
+          if (b.dataset.save === "now") {
+            toast("Modifications enregistrées, publication en cours…");
+            const st = await bg("queuePublishNow", id);
+            const e = st?.queue?.find((x) => x.id === id);
+            if (e?.status === "published") toast("Annonce publiée sur Vinted.");
+            else toast(`Refusée par Vinted : ${e?.error || "erreur inconnue"}`, 10000, "bad");
+          } else toast("Modifications enregistrées.");
+          close();
+        } catch (e) {
+          toast(e.message, 8000, "bad");
+          box.querySelectorAll("button").forEach((x) => (x.disabled = false));
+        }
+      }),
+  );
+  $q(".q-title").focus();
+}
+
 async function renderQueue() {
   const box = $("#queue");
   if (!box) return;
@@ -1086,6 +1250,8 @@ async function renderQueue() {
           }</span>
           ${chip(e)}
           <span class="qact">${
+            e.status === "queued" || e.status === "error" ? `<button class="btn small" data-q="edit">Modifier</button>` : ""
+          }${
             e.status === "queued"
               ? `<button class="btn small ghost" data-q="up" ${i ? "" : "disabled"} title="Monter">↑</button><button class="btn small ghost" data-q="down" title="Descendre">↓</button><button class="btn small ghost" data-q="now">Publier maintenant</button>`
               : ""
@@ -1129,6 +1295,7 @@ async function renderQueue() {
       (b.onclick = async () => {
         const id = b.closest("li").dataset.id;
         const act = b.dataset.q;
+        if (act === "edit") return editQueued(id);
         if (act === "remove" && !b.textContent.includes("Masquer") && !confirm("Retirer cette annonce de la file ? Son brouillon sera supprimé.")) return;
         b.disabled = true;
         try {

@@ -91,6 +91,50 @@ export async function setSize(uid, id, sizeId) {
   return retry(uid, id);
 }
 
+// Modification d'une annonce de la file avant publication : brouillon complet + listes de la catégorie.
+export async function getDraft(uid, id) {
+  const entry = (await getAcc(uid, INDEX, [])).find((e) => e.id === id);
+  const payload = await getAcc(uid, payloadKey(id), null);
+  if (!entry || !payload) throw new Error("Brouillon introuvable : retirez cette annonce et recréez-la.");
+  const details = payload.catalogId ? await catalogDetails(uid, payload.catalogId).catch(() => null) : null;
+  return { entry, payload, details };
+}
+
+const EDITABLE = ["title", "description", "price", "brandId", "brand", "sizeId", "statusId", "colorIds", "packageSizeId"];
+
+/**
+ * changes : champs modifiés (EDITABLE) et photoOrder (indices des photos gardées, dans le nouvel ordre), thumb.
+ * Une annonce en erreur repart dans la file.
+ */
+export async function updateDraft(uid, id, changes) {
+  const entry = (await getAcc(uid, INDEX, [])).find((e) => e.id === id);
+  if (!entry) throw new Error("Annonce introuvable dans la file.");
+  if (entry.status === "publishing" || entry.status === "published") throw new Error("Cette annonce est déjà en cours de publication ou publiée.");
+  const payload = await getAcc(uid, payloadKey(id), null);
+  if (!payload) throw new Error("Brouillon introuvable : retirez cette annonce et recréez-la.");
+  const next = { ...payload };
+  for (const k of EDITABLE) if (k in changes) next[k] = changes[k];
+  next.title = String(next.title || "").trim().slice(0, 100);
+  next.price = Number(next.price);
+  if (!next.title) throw new Error("Le titre est vide.");
+  if (!(next.price > 0)) throw new Error("Prix invalide.");
+  if (Array.isArray(changes.photoOrder)) {
+    const photos = changes.photoOrder.map((i) => payload.photos[i]).filter(Boolean);
+    if (!photos.length) throw new Error("Gardez au moins une photo.");
+    next.photos = photos;
+  }
+  await setAcc(uid, payloadKey(id), next);
+  await updateAcc(uid, INDEX, [], (q) =>
+    q.map((e) =>
+      e.id === id
+        ? { ...e, title: next.title, price: next.price, ...(changes.thumb ? { thumb: changes.thumb } : {}), ...(e.status === "error" ? { status: "queued", error: null } : {}) }
+        : e,
+    ),
+  );
+  await log(uid, "Publication", `« ${next.title} » modifiée dans la file`);
+  return state(uid);
+}
+
 // Publie une entrée. Compte dans le plafond du jour.
 async function publishOne(uid, entry, cfg) {
   const payload = await getAcc(uid, payloadKey(entry.id), null);

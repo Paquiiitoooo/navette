@@ -546,3 +546,17 @@ tbody tr:has(input[type="checkbox"]:checked) td { background: color-mix(in srgb,
 .comps summary { cursor: pointer; color: var(--accent, var(--focus)); }
 .comps ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }
 .comps a { color: inherit; }
+
+/* Modification d'une annonce de la file */
+.qmodal-back { position: fixed; inset: 0; z-index: 900; display: flex; align-items: flex-start; justify-content: center; padding: 40px 16px; background: rgba(10, 14, 24, 0.55); overflow: auto; }
+.qmodal { width: min(720px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 12px 40px rgba(10, 14, 24, 0.25); }
+.qm-head { display: flex; align-items: center; justify-content: space-between; }
+.qm-head h2 { margin: 0; font-size: 18px; }
+.qm-photos { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.qm-photos figure { margin: 0; flex: 0 0 auto; display: flex; flex-direction: column; gap: 4px; }
+.qm-photos img { width: 104px; height: 136px; object-fit: cover; border-radius: 6px; cursor: zoom-in; background: var(--hover); }
+.qm-pbar { display: flex; justify-content: space-between; }
+.qm-pbar .btn { padding: 0 8px; min-width: 0; }
+.qm-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 12px; }
+.qm-foot .spacer { flex: 1; }
+@media (max-width: 600px) { .qmodal-back { padding: 0; } .qmodal { border-radius: 0; min-height: 100%; } }

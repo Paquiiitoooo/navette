@@ -96,6 +96,8 @@ export function accountOps(uid) {
     queueSizes: (id) => publishQueue.sizesFor(uid, id),
     queueSetSize: (id, sizeId) => publishQueue.setSize(uid, id, sizeId),
     queuePublishNow: (id) => publishQueue.publishNow(uid, id),
+    queueDraft: (id) => publishQueue.getDraft(uid, id),
+    queueUpdate: (id, changes) => publishQueue.updateDraft(uid, id, changes),
     async queueConfig(patch) {
       const cfg = await getConfig(uid);
       cfg.publish = { ...cfg.publish, ...patch };
