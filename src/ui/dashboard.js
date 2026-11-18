@@ -331,7 +331,9 @@ async function itemsView(root) {
 
   root.innerHTML = `<div class="page-head"><div><h1>Annonces</h1>
       <p class="lede" style="margin:0">${items.length} annonces en ligne. Réglez ici le stock, le prix plancher accepté en négociation et les exclusions.</p></div>
-      <button class="btn" id="refresh">Synchroniser avec Vinted</button></div>
+      <div class="row"><button class="btn primary" id="review-prices" title="Compare chaque prix aux ventes réelles d'articles semblables, sans IA">Réviser les prix</button>
+      <button class="btn" id="refresh">Synchroniser avec Vinted</button></div></div>
+    <div id="price-review"></div>
     <div class="panel section">
       <div class="bulkbar no-print">
         <span id="selcount" class="muted">Aucune annonce sélectionnée</span><span class="spacer"></span>
@@ -381,6 +383,7 @@ async function itemsView(root) {
   };
   $$(".sel", root).forEach((c) => (c.onchange = updateCount));
   $("#refresh").onclick = (e) => busy(e.target, () => bg("items", true), "Annonces synchronisées.").then(() => itemsView(root));
+  $("#review-prices").onclick = () => priceReview($("#price-review"), items.filter((it) => !it.is_reserved), () => itemsView(root));
 
   $("#bapply").onclick = (e) => {
     const ids = selected();
@@ -463,6 +466,97 @@ ${n > 1 ? "Elles seront sauvegardées" : "Elle sera sauvegardée"} avant (onglet
     $(".norepost", tr).onchange = (e) => saveCfg(toggleList("repost", e.target.checked));
     $(".nodrop", tr).onchange = (e) => saveCfg(toggleList("priceDrop", e.target.checked));
   }
+}
+
+// ---------------- Révision des prix ----------------
+// Chaque annonce est comparée aux ventes réelles d'articles semblables (même catégorie, marque, état, taille si possible).
+// Une annonce à la fois, avec une pause, pour ne pas se faire limiter par Vinted. Les prix trop hauts sont cochés.
+
+const VERDICT = {
+  high: ["Trop cher", "bad"],
+  low: ["Bas", "wait"],
+  ok: ["Dans le marché", "ok"],
+  few: ["Pas assez de ventes", ""],
+  error: ["Erreur", "bad"],
+};
+
+async function priceReview(box, items, done) {
+  const st = { stop: false, rows: [] };
+  box.innerHTML = `<section class="panel pad section review-prices">
+    <div class="row" style="justify-content:space-between;align-items:flex-start">
+      <div><h2 style="margin:0">Révision des prix</h2>
+        <p class="muted small" style="margin:4px 0 0">Comparaison avec les prix de vente réels d'articles semblables vendus sur Vinted. Sans IA, aucun token consommé.
+        Prix conseillé : entre le bas de la fourchette et la médiane, pour vendre en une à deux semaines. Les prix trop élevés sont cochés.</p></div>
+      <div class="row"><button class="btn" id="rv-stop">Arrêter</button><button class="btn primary" id="rv-apply" disabled>Appliquer les prix cochés</button></div></div>
+    <p id="rv-progress" class="small" style="margin:10px 0"></p>
+    <div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="rv-all" aria-label="Tout cocher"/></th><th></th><th>Annonce</th><th class="num">Prix actuel</th>
+      <th>Ventes réelles</th><th></th><th>Nouveau prix</th></tr></thead><tbody id="rv-body"></tbody></table></div></section>`;
+  box.scrollIntoView({ behavior: "smooth", block: "start" });
+  const body = $("#rv-body", box);
+  const progress = $("#rv-progress", box);
+  const counts = () => {
+    const by = (v) => st.rows.filter((r) => r.verdict === v).length;
+    progress.textContent = `${st.rows.length} / ${items.length} annonces analysées · ${by("high")} trop chères · ${by("ok")} dans le marché · ${by("low")} basses · ${by("few")} sans assez de ventes${st.stop || st.rows.length === items.length ? "" : "…"}`;
+    $("#rv-apply", box).disabled = !$$(".rv-sel:checked", box).length;
+  };
+  $("#rv-stop", box).onclick = (e) => {
+    st.stop = true;
+    e.target.disabled = true;
+    counts();
+  };
+  $("#rv-all", box).onchange = (e) => {
+    $$(".rv-sel", box).forEach((c) => (c.checked = e.target.checked));
+    counts();
+  };
+  $("#rv-apply", box).onclick = async (e) => {
+    const list = $$("tr[data-rv]", box)
+      .filter((tr) => $(".rv-sel", tr).checked)
+      .map((tr) => ({ id: tr.dataset.rv, price: Number($(".rv-price", tr).value) }))
+      .filter((x) => x.price > 0);
+    if (!list.length) return toast("Cochez au moins une annonce.");
+    if (!confirm(`Changer le prix de ${list.length} annonce${list.length > 1 ? "s" : ""} sur Vinted ?`)) return;
+    st.stop = true;
+    await busy(e.target, async () => {
+      const res = await bg("setPrices", list);
+      const bad = res.filter((r) => !r.ok);
+      if (bad.length) throw new Error(`${res.length - bad.length} prix changés, ${bad.length} échec${bad.length > 1 ? "s" : ""} : ${bad[0].error}`);
+    }, "Prix mis à jour sur Vinted.");
+    done();
+  };
+
+  for (const it of items) {
+    if (st.stop) break;
+    let a;
+    try {
+      a = await bg("priceAdvice", it.id);
+    } catch (err) {
+      a = { id: String(it.id), current: Number(it.price?.amount ?? it.price ?? 0), verdict: "error", n: 0, error: err.message };
+    }
+    st.rows.push(a);
+    const [label, tone] = VERDICT[a.verdict] || VERDICT.few;
+    const photo = coverPhoto(it);
+    const tr = document.createElement("tr");
+    tr.dataset.rv = a.id;
+    tr.innerHTML = `<td><input type="checkbox" class="rv-sel" ${a.verdict === "high" ? "checked" : ""} ${a.suggested ? "" : "disabled"} aria-label="Changer ce prix"/></td>
+      <td>${photo ? `<img class="thumb" src="${esc(photo)}" alt="" loading="lazy" referrerpolicy="no-referrer"/>` : `<span class="thumb"></span>`}</td>
+      <td><a class="title" href="${esc(it.url || "")}" target="_blank">${esc(it.title)}</a><div class="muted small">${esc([it.brand_title, it.size_title].filter(Boolean).join(", "))}</div></td>
+      <td class="num money">${eur(a.current)}</td>
+      <td class="small">${a.error ? esc(a.error) : a.n ? `${a.n} vendus : ${eur(a.low)} à ${eur(a.high)}, médiane ${eur(a.median)}` : "Aucune vente trouvée"}
+        ${a.examples?.length ? `<details><summary class="muted">Exemples</summary>${a.examples.map((x) => `<div>${eur(x.price)} · ${esc(x.title)}${x.size ? ` · ${esc(x.size)}` : ""}</div>`).join("")}</details>` : ""}</td>
+      <td><span class="chip ${tone}">${label}</span></td>
+      <td><div class="unit"><input type="number" step="1" min="1" class="rv-price" style="width:80px" value="${a.suggested ?? ""}" ${a.suggested ? "" : "disabled"} aria-label="Nouveau prix"/><span>€</span></div></td>`;
+    $(".rv-sel", tr).onchange = counts;
+    $(".rv-price", tr).oninput = () => {
+      $(".rv-sel", tr).checked = true;
+      counts();
+    };
+    body.append(tr);
+    counts();
+    if (!st.stop) await new Promise((r) => setTimeout(r, 1200 + Math.random() * 1200));
+  }
+  st.stop = true;
+  $("#rv-stop", box).disabled = true;
+  counts();
 }
 
 // ---------------- Automatisations ----------------

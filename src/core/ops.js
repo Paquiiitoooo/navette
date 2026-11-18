@@ -60,6 +60,8 @@ export function accountOps(uid) {
       return { deleted: deleted.length, errors };
     },
     bulkPrice: (ids, mode, value) => pricing.bulkPrice(uid, ids, mode, value),
+    priceAdvice: (id, opts) => pricing.priceAdvice(uid, id, opts),
+    setPrices: (list) => pricing.setPrices(uid, list),
     backupAll: () => backup.backupAll(uid),
     restoreBackup: (id, overrides) => backup.restore(uid, id, overrides),
     // Stock auto : on garde une copie des photos pour pouvoir remettre l'annonce en ligne après la vente.
