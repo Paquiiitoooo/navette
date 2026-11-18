@@ -237,18 +237,21 @@ async function download(uid, url) {
 }
 
 // Service de suggestions du formulaire de mise en ligne (prix, articles vendus), hébergé sur api.<domaine>.
-async function suggestions(uid, path, body) {
+// Passerelle api.<domaine> du site (messagerie, suggestions du formulaire…), avec la session et le proxy du compte.
+async function gateway(uid, method, path, body) {
   const acc = await getAccount(uid);
   const base = acc.domain.replace(/^www\./, "");
-  const res = await sessionFetch(uid, `https://api.${base}/upload-form-suggestions${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify(body),
+  const res = await sessionFetch(uid, `https://api.${base}${path}`, {
+    method,
+    headers: { "content-type": "application/json", accept: "application/json", platform: "web", "x-next-app": "marketplace-web" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const text = await res.text();
   if (!res.ok) throw new VintedError(res.status, text.slice(0, 200), path);
-  return JSON.parse(text);
+  return text ? JSON.parse(text) : {};
 }
+
+const suggestions = (uid, path, body) => gateway(uid, "POST", `/upload-form-suggestions${path}`, body);
 
 // Page HTML du site (la recherche n'existe plus qu'en page web), avec la session et le proxy du compte.
 async function page(uid, path) {
@@ -262,6 +265,6 @@ const clients = new Map();
 
 export function client(uid) {
   uid = String(uid);
-  if (!clients.has(uid)) clients.set(uid, createClient({ uid, request: (m, p, b) => request(uid, m, p, b), download: (url) => download(uid, url), page: (p) => page(uid, p), suggestions: (p, b) => suggestions(uid, p, b) }));
+  if (!clients.has(uid)) clients.set(uid, createClient({ uid, request: (m, p, b) => request(uid, m, p, b), download: (url) => download(uid, url), page: (p) => page(uid, p), suggestions: (p, b) => suggestions(uid, p, b), gateway: (m, p, b) => gateway(uid, m, p, b) }));
   return clients.get(uid);
 }

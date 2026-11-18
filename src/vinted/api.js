@@ -315,16 +315,40 @@ export function createClient(transport) {
     return (await api.get(ROUTES.conversation(id))).conversation;
   }
 
+  // Nouvelle messagerie (novembre 2026) : la conversation avec un membre s'ouvre sur api.<domaine>/messaging,
+  // l'ancienne route /conversations répond 403. Identifiants de conversation au format UUID.
+  const isGatewayConv = (id) => /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(id));
+
   async function openConversation(itemId, userId) {
-    const data = await api.post(ROUTES.conversations(), {
-      initiator: "seller_enters_notification",
-      item_id: String(itemId),
-      opposite_user_id: String(userId),
-    });
+    let gatewayError = null;
+    if (transport.gateway) {
+      try {
+        const d = await transport.gateway("POST", "/messaging/main/inquiries", { item_ids: [String(itemId)], receiver_id: String(userId) });
+        if (d?.conversation_id) return { id: d.conversation_id, transaction: d.transaction_id ? { id: Number(d.transaction_id) } : null };
+      } catch (e) {
+        if (e.status === 429) throw e;
+        gatewayError = e; // ancienne route ci-dessous ; si elle échoue aussi, on signale l'erreur de la nouvelle
+      }
+    }
+    const data = await api
+      .post(ROUTES.conversations(), {
+        initiator: "seller_enters_notification",
+        item_id: String(itemId),
+        opposite_user_id: String(userId),
+      })
+      .catch((e) => {
+        throw gatewayError || e;
+      });
     return data.conversation;
   }
 
   async function sendMessage(conversationId, body) {
+    if (isGatewayConv(conversationId) && transport.gateway)
+      return transport.gateway("POST", `/messaging/main/conversations/${conversationId}/replies`, {
+        content: body,
+        is_personal_data_sharing_check_skipped: false,
+        photo_temp_uuids: null,
+      });
     return api.post(ROUTES.replies(conversationId), {
       reply: { body, photo_temp_uuids: null, is_personal_data_sharing_check_skipped: false },
     });
