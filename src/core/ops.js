@@ -27,6 +27,10 @@ export function accountOps(uid) {
     getData: (name, fallback) => getAcc(uid, name, fallback),
     setData: (name, value) => setAcc(uid, name, value),
     items: (force) => (force ? syncWardrobe(uid) : getItems(uid)),
+    repostQueue: () => repost.queueState(uid),
+    repostEnqueue: (ids) => repost.enqueue(uid, ids),
+    repostDequeue: (id) => repost.dequeue(uid, id),
+    repostClearQueue: () => repost.clearQueue(uid),
     async repostItem(id) {
       const created = await repost.repostItem(uid, id);
       await syncWardrobe(uid);

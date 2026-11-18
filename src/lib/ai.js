@@ -422,12 +422,16 @@ const FULL_SCHEMA = {
     price_low: { type: "number" },
     price_high: { type: "number" },
     to_check: { type: "array", items: { type: "string" } },
+    folded_photo: {
+      type: "integer",
+      description: "Pull, sweat, gilet, polo ou t-shirt : numéro de la photo où le vêtement est montré plié. 0 s'il n'y en a pas ou pour tout autre article",
+    },
     search_query: {
       type: "string",
       description: "Recherche Vinted de 2 à 5 mots pour trouver des articles semblables : marque + type précis + modèle si connu (ex. : « fila sweat col camionneur »). Sans taille ni couleur.",
     },
   },
-  required: ["observations", "title", "description", "catalog_id", "brand", "size", "colors", "material", "condition", "package_size", "price", "price_low", "price_high", "to_check", "search_query"],
+  required: ["observations", "title", "description", "catalog_id", "brand", "size", "colors", "material", "condition", "package_size", "price", "price_low", "price_high", "to_check", "folded_photo", "search_query"],
   additionalProperties: false,
 };
 
@@ -581,6 +585,36 @@ const ORIENT_SCHEMA = {
   required: ["rotations"],
   additionalProperties: false,
 };
+
+const FOLDED_SCHEMA = {
+  type: "object",
+  properties: { photo: { type: "integer", description: "Numéro de la photo où le vêtement est plié, 0 si aucune" } },
+  required: ["photo"],
+  additionalProperties: false,
+};
+
+/**
+ * Photo où le vêtement (pull, t-shirt…) est montré plié, pour la mettre en premier. Petites miniatures et Haiku : quelques centaines de tokens.
+ * @param {{ thumbs: { media_type: string, data: string }[] }} req
+ * @returns {Promise<number>} indice de la photo (à partir de 0), -1 si aucune
+ */
+export async function foldedPhoto({ thumbs }) {
+  const anthropic = await getClient();
+  const content = thumbs.slice(0, 8).flatMap((img, i) => [
+    { type: "text", text: `Photo ${i + 1}` },
+    { type: "image", source: { type: "base64", media_type: img.media_type, data: img.data } },
+  ]);
+  content.push({ type: "text", text: "Photos d'un vêtement d'occasion. Sur laquelle est-il montré plié (posé à plat, replié sur lui-même) ? Réponds 0 si aucune." });
+  const response = await anthropic.beta.messages.create({
+    model: "claude-haiku-5-5",
+    max_tokens: 1000,
+    output_config: { effort: "low", format: { type: "json_schema", schema: FOLDED_SCHEMA } },
+    messages: [{ role: "user", content }],
+  });
+  const text = response.content.find((b) => b.type === "text")?.text;
+  const n = text ? Number(JSON.parse(text).photo) : 0;
+  return Number.isInteger(n) && n >= 1 && n <= Math.min(thumbs.length, 8) ? n - 1 : -1;
+}
 
 /**
  * Rotation à appliquer à chaque photo (degrés, sens des aiguilles d'une montre) pour la remettre à l'endroit.

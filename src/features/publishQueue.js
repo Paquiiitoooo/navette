@@ -9,6 +9,7 @@ const INDEX = "publishQueue"; // entrées légères : titre, SKU, prix, miniatur
 const STATE = "publishState"; // { day, count, nextAt }
 const payloadKey = (id) => `pubq:${id}`; // brouillon complet (photos comprises), stocké à part
 const KEEP_DONE_DAYS = 7;
+const MIN_GAP = 5 * 60000; // au moins 5 minutes entre deux annonces créées, publication et republication confondues
 
 // Jour et minute de la journée dans le fuseau du vendeur.
 function localNow(timeZone) {
@@ -148,6 +149,7 @@ async function publishOne(uid, entry, cfg) {
   try {
     const res = await publishListing(uid, payload);
     await patch({ status: "published", publishedAt: Date.now(), itemId: res.id, url: res.url, error: null });
+    await setAcc(uid, "lastListingAt", Date.now());
     await chrome.storage.local.remove(`acc:${uid}:${payloadKey(entry.id)}`);
     st.count++;
   } catch (e) {
@@ -179,5 +181,6 @@ export async function run(uid) {
   const { minutes } = localNow(cfg.timeZone);
   if (!inWindow(minutes, cfg.startHour * 60, cfg.endHour * 60)) return;
   if (Date.now() < st.nextAt) return;
+  if (Date.now() - (await getAcc(uid, "lastListingAt", 0)) < MIN_GAP) return;
   await publishOne(uid, next, cfg);
 }

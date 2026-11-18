@@ -1,12 +1,32 @@
 // Republication automatique : recrée l'annonce (nouvelles photos envoyées, même contenu, ou texte réécrit par l'IA si l'option est active)
 // puis supprime l'ancienne, ce qui la remet en tête des résultats de recherche.
 import { call, toDataUrl, photoUrls } from "../lib/vinted.js";
-import { getAcc, setAcc, getConfig, getSettings, log } from "../lib/storage.js";
-import { humanDelay } from "../lib/util.js";
+import { getAcc, setAcc, getConfig, log } from "../lib/storage.js";
 import { getItems, isActive, postedAt, remapItemId, setMeta, syncWardrobe } from "./items.js";
 import { saveBackup } from "./backup.js";
-import { rewriteListing } from "../lib/ai.js";
+import { rewriteListing, foldedPhoto } from "../lib/ai.js";
 import { styleExamples } from "./creator.js";
+
+// Vêtements qu'on photographie pliés : la photo pliée passe en premier.
+const FOLDABLE = /(pull|pullover|sweat|sweatshirt|hoodie|t-?shirt|tee-?shirt|tee|gilet|cardigan|polo|col roul[ée]|maille|tricot|jumper|crewneck)/i;
+
+async function foldedFirst(uid, details, photos) {
+  if (photos.length < 2 || !FOLDABLE.test(details.title || "")) return photos;
+  try {
+    // Miniatures de Vinted (310 px) : quelques centaines de tokens pour toute l'annonce.
+    const thumbs = [];
+    for (const p of (details.photos || []).slice(0, 8)) {
+      const url = p.thumbnails?.find((t) => t.type === "thumb310x430")?.url || p.url;
+      const [, media_type, data] = (url ? await toDataUrl(url) : "").match(/^data:([^;]+);base64,(.*)$/) || [];
+      thumbs.push({ media_type: /png|webp|gif/.test(media_type) ? media_type : "image/jpeg", data: data || "" });
+    }
+    if (thumbs.some((t) => !t.data) || thumbs.length !== Math.min(8, photos.length)) return photos;
+    const i = await foldedPhoto({ thumbs });
+    return i > 0 ? [photos[i], ...photos.filter((_, k) => k !== i)] : photos;
+  } catch {
+    return photos; // sans clé API ou en cas d'erreur, l'ordre ne change pas
+  }
+}
 
 const attrTitle = (d, code) => (d.item_attributes || []).find((a) => a.code === code)?.title || "";
 
@@ -34,10 +54,13 @@ async function rewritten(uid, details) {
 
 export async function repostItem(uid, itemId, { price, rewrite } = {}) {
   const details = await call(uid, "itemDetails", itemId);
-  rewrite ??= !!(await getConfig(uid)).repost.rewrite;
-  const photos = [];
+  const cfg = (await getConfig(uid)).repost;
+  rewrite ??= !!cfg.rewrite;
+  let photos = [];
   for (const url of photoUrls(details)) photos.push(await toDataUrl(url));
   if (!photos.length) throw new Error("Annonce sans photo, republication impossible");
+  const original = photos;
+  if (cfg.foldedFirst !== false) photos = await foldedFirst(uid, details, photos);
 
   // Sauvegarde avant toute modification : si la création échoue, rien n'est perdu.
   await saveBackup(uid, itemId, details);
@@ -46,6 +69,8 @@ export async function repostItem(uid, itemId, { price, rewrite } = {}) {
   const src = rewrite ? await rewritten(uid, details) : details;
   const created = await call(uid, "createItem", src, photos, price);
   created.rewritten = src !== details;
+  created.folded = photos !== original;
+  await setAcc(uid, "lastListingAt", Date.now());
   await call(uid, "deleteItem", itemId);
   await remapItemId(uid, itemId, created.id);
   const prevCount = (await getAcc(uid, "itemMeta", {}))[created.id]?.repostCount || 0;
@@ -91,7 +116,7 @@ export const isDead = (it) => !it.favourite_count;
 export async function run(uid) {
   const cfg = (await getConfig(uid)).repost;
   if (!cfg.enabled) return;
-  const { delayMin, delayMax } = await getSettings();
+  const queued = new Set((await getAcc(uid, QUEUE, [])).map((e) => String(e.id)));
   const items = await getItems(uid, 0);
   const meta = await getAcc(uid, "itemMeta", {});
   const excluded = new Set(cfg.excludedIds.map(String));
@@ -109,21 +134,76 @@ export async function run(uid) {
     return;
   }
   const candidates = dead
-    .filter((it) => !talk.ids.has(String(it.id)))
+    .filter((it) => !talk.ids.has(String(it.id)) && !queued.has(String(it.id)))
     .sort((a, b) => postedAt(a, meta) - postedAt(b, meta))
     .slice(0, cfg.perRun);
 
-  let done = 0;
-  for (const it of candidates) {
-    try {
-      const created = await repostItem(uid, it.id);
-      done++;
-      await log(uid, "Republication", `« ${it.title} » republiée${created.rewritten ? " et réécrite" : ""} (nouvel id ${created.id})`);
-    } catch (e) {
-      await log(uid, "Republication", `Échec sur « ${it.title} » : ${e.message}`, "error");
-      if (e.status === 429) break; // limite de débit : on arrête pour ce passage
-    }
-    await humanDelay(delayMin * 2, delayMax * 3);
+  if (candidates.length) await enqueue(uid, candidates.map((it) => it.id), "automatique");
+}
+
+// ---------------- File de republication ----------------
+// Les annonces cochées (bouton « Republier ») et celles de la republication automatique attendent ici,
+// puis sont republiées une par une, espacées d'un délai irrégulier, pour ne pas créer une rafale d'annonces.
+
+const QUEUE = "repostQueue"; // [{ id, title, addedAt }]
+const QSTATE = "repostQueueState"; // { nextAt }
+const MIN_GAP = 5 * 60000; // au moins 5 minutes après la dernière annonce créée (publication comprise)
+const nextDelay = (avg) => Math.round(Math.max(1, avg) * (0.6 + Math.random() * 0.8) * 60000);
+
+export async function queueState(uid) {
+  const cfg = (await getConfig(uid)).repost;
+  const queue = await getAcc(uid, QUEUE, []);
+  const { nextAt = 0 } = await getAcc(uid, QSTATE, {});
+  const last = await getAcc(uid, "lastListingAt", 0);
+  return { queue, nextAt: queue.length ? Math.max(nextAt, last + MIN_GAP, Date.now()) : null, queueMinutes: cfg.queueMinutes };
+}
+
+export async function enqueue(uid, ids, source = "") {
+  const items = await getItems(uid);
+  const byId = new Map(items.map((i) => [String(i.id), i]));
+  const queue = await getAcc(uid, QUEUE, []);
+  const have = new Set(queue.map((e) => String(e.id)));
+  const added = ids.map(String).filter((id) => !have.has(id)).map((id) => ({ id, title: byId.get(id)?.title || `Annonce ${id}`, addedAt: Date.now() }));
+  if (added.length) {
+    await setAcc(uid, QUEUE, [...queue, ...added]);
+    const n = added.length;
+    await log(uid, "Republication", `${n} annonce${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""} à la file de republication${source ? ` (${source})` : ""}`);
   }
-  if (done) await syncWardrobe(uid);
+  return queueState(uid);
+}
+
+export async function dequeue(uid, id) {
+  await setAcc(uid, QUEUE, (await getAcc(uid, QUEUE, [])).filter((e) => String(e.id) !== String(id)));
+  return queueState(uid);
+}
+
+export async function clearQueue(uid) {
+  await setAcc(uid, QUEUE, []);
+  return queueState(uid);
+}
+
+// Tâche planifiée (chaque minute) : republie l'annonce suivante si le délai est écoulé.
+export async function runQueue(uid) {
+  const queue = await getAcc(uid, QUEUE, []);
+  if (!queue.length) return;
+  const st = await getAcc(uid, QSTATE, { nextAt: 0 });
+  if (Date.now() < st.nextAt) return;
+  if (Date.now() - (await getAcc(uid, "lastListingAt", 0)) < MIN_GAP) return;
+  const cfg = (await getConfig(uid)).repost;
+  const [entry, ...rest] = queue;
+  await setAcc(uid, QUEUE, rest); // retirée d'abord : une annonce en échec ne bloque pas la file
+  try {
+    const created = await repostItem(uid, entry.id);
+    const extras = [created.rewritten && "réécrite", created.folded && "photo pliée en premier"].filter(Boolean).join(", ");
+    await log(uid, "Republication", `« ${entry.title} » republiée${extras ? ` (${extras})` : ""}, nouvel id ${created.id}`);
+    await setAcc(uid, QSTATE, { nextAt: Date.now() + nextDelay(cfg.queueMinutes) });
+    await syncWardrobe(uid);
+  } catch (e) {
+    await log(uid, "Republication", `Échec sur « ${entry.title} » : ${e.message}`, "error");
+    if (e.status === 429) {
+      // Limite de débit : l'annonce reprend sa place, nouvel essai dans 30 minutes.
+      await setAcc(uid, QUEUE, [entry, ...(await getAcc(uid, QUEUE, []))]);
+      await setAcc(uid, QSTATE, { nextAt: Date.now() + 30 * 60000 });
+    } else await setAcc(uid, QSTATE, { nextAt: Date.now() + nextDelay(cfg.queueMinutes) / 3 });
+  }
 }

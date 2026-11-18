@@ -74,6 +74,8 @@ export const DEFAULT_CONFIG = {
     runEveryMinutes: 60,
     excludedIds: [], // seules les annonces sans favori ni conversation sont republiées
     rewrite: false, // titre et description réécrits par l'IA à chaque republication
+    queueMinutes: 15, // délai moyen entre deux republications de la file (varié au hasard)
+    foldedFirst: true, // pull, t-shirt… : photo du vêtement plié en premier
   },
   favourites: {
     enabled: false,

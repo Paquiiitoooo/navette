@@ -18,6 +18,7 @@ export const JOBS = {
   favourites: { every: 5, run: favourites.run },
   sales: { every: 15, run: sales.run },
   repost: { every: (cfg) => cfg.repost.runEveryMinutes, run: repost.run },
+  repostQueue: { every: 1, run: repost.runQueue },
   pricing: { every: 360, run: pricing.run },
   wardrobe: { every: 30, run: syncWardrobe },
 };

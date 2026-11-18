@@ -552,6 +552,9 @@ async function draft(l) {
     const images = await Promise.all(photosOf(l).slice(0, 8).map(async (p) => ({ media_type: "image/jpeg", data: b64(await renderPhoto(p, 800, 0.82)) })));
     const d = await bg("draftFullListing", { images, catalogList: catalogList(), style: S.style, notes: l.notes, titleMax: 100 });
     addUsage(d.usage);
+    // Pull, t-shirt… : la photo du vêtement plié passe en premier (photo de couverture).
+    const fold = Number(d.folded_photo);
+    if (fold > 1 && fold <= Math.min(8, l.photoIds.length)) l.photoIds = [l.photoIds[fold - 1], ...l.photoIds.filter((_, i) => i !== fold - 1)];
     l.title = d.title;
     l.description = withSku(d.description, l.sku);
     l.price = d.price;

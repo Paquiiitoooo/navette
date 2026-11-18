@@ -334,6 +334,7 @@ async function itemsView(root) {
       <div class="row"><button class="btn primary" id="review-prices" title="Compare chaque prix aux ventes réelles d'articles semblables, sans IA">Réviser les prix</button>
       <button class="btn" id="refresh">Synchroniser avec Vinted</button></div></div>
     <div id="price-review"></div>
+    <div id="repost-queue"></div>
     <div class="panel section">
       <div class="bulkbar no-print">
         <span id="selcount" class="muted">Aucune annonce sélectionnée</span><span class="spacer"></span>
@@ -392,14 +393,16 @@ async function itemsView(root) {
     if (!value) return toast("Indiquez une valeur.");
     busy(e.target, () => bg("bulkPrice", ids, $("#bmode").value, value), "Prix changés.").then(() => itemsView(root));
   };
+  // Republication en lot : les annonces cochées passent par la file, une toutes les quelques minutes.
   $("#brepost").onclick = async (e) => {
     const ids = selected();
     if (!ids.length) return toast("Sélectionnez au moins une annonce.");
-    await busy(e.target, async () => {
-      for (const id of ids) await bg("repostItem", id);
-    }, "Annonces republiées.");
-    itemsView(root);
+    const st = await busy(e.target, () => bg("repostEnqueue", ids), "");
+    if (!st) return;
+    toast(`${ids.length} annonce${ids.length > 1 ? "s" : ""} dans la file : une republication toutes les ${st.queueMinutes} minutes environ.`, 6000);
+    repostQueueView($("#repost-queue"), st);
   };
+  bg("repostQueue").then((st) => repostQueueView($("#repost-queue"), st)).catch(() => {});
 
   // Suppression : confirmation, puis une annonce après l'autre avec une pause, comme les autres actions.
   const removeItems = async (btn, ids) => {
@@ -466,6 +469,31 @@ ${n > 1 ? "Elles seront sauvegardées" : "Elle sera sauvegardée"} avant (onglet
     $(".norepost", tr).onchange = (e) => saveCfg(toggleList("repost", e.target.checked));
     $(".nodrop", tr).onchange = (e) => saveCfg(toggleList("priceDrop", e.target.checked));
   }
+}
+
+// ---------------- File de republication ----------------
+
+function repostQueueView(box, st) {
+  if (!box) return;
+  if (!st?.queue?.length) {
+    box.innerHTML = "";
+    return;
+  }
+  const at = st.nextAt ? new Date(st.nextAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "";
+  const n = st.queue.length;
+  box.innerHTML = `<section class="panel pad section">
+    <div class="row" style="justify-content:space-between;align-items:flex-start">
+      <div><h2 style="margin:0">File de republication</h2>
+        <p class="muted small" style="margin:4px 0 0">${n} annonce${n > 1 ? "s" : ""} en attente. Une republication toutes les ${st.queueMinutes} minutes environ (délai varié au hasard)${at ? `, prochaine vers ${at}` : ""}.</p></div>
+      <button class="btn" id="rq-clear">Vider la file</button></div>
+    <ol class="small" style="margin:10px 0 0;padding-left:20px">${st.queue
+      .map((e) => `<li data-rq="${esc(e.id)}">${esc(e.title)} <button class="btn ghost small rq-del" title="Retirer de la file">Retirer</button></li>`)
+      .join("")}</ol></section>`;
+  $("#rq-clear", box).onclick = async (e) => {
+    if (!confirm("Retirer toutes les annonces de la file de republication ?")) return;
+    repostQueueView(box, await busy(e.target, () => bg("repostClearQueue")));
+  };
+  for (const li of $$("li[data-rq]", box)) $(".rq-del", li).onclick = async (e) => repostQueueView(box, await busy(e.target, () => bg("repostDequeue", li.dataset.rq)));
 }
 
 // ---------------- Révision des prix ----------------
@@ -608,6 +636,8 @@ async function automationsView(root, s) {
       num("repost.intervalHours", "Republier après", "Âge minimum d'une annonce avant de la republier.", "heures") +
       num("repost.perRun", "Annonces par passage", "", "annonces") +
       num("repost.runEveryMinutes", "Un passage toutes les", "", "minutes") +
+      num("repost.queueMinutes", "Délai entre deux republications", "En moyenne, varié au hasard. Vaut aussi pour les annonces cochées puis « Republier ».", "minutes", 'min="5"') +
+      sw("repost.foldedFirst", "Photo pliée en premier", "Pull, sweat, gilet, t-shirt : la photo où le vêtement est plié devient la photo principale à la republication (petite analyse des miniatures par l'IA, très peu de tokens).") +
       sw("repost.rewrite", "Réécrire l'annonce avec l'IA", "Nouveau titre et nouvelle description à chaque republication, avec les mêmes informations (taille, état, défauts), dans le style de vos profils modèles. S'applique aussi au bouton « Republier ». Sans clé API, l'annonce est republiée telle quelle."))}
 
     ${robot("favourites", "Messages aux favoris", "Écrit aux membres qui ajoutent un article en favori, avec une offre si vous le souhaitez.",
