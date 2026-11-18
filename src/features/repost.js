@@ -11,12 +11,8 @@ import { styleExamples } from "./creator.js";
 const attrTitle = (d, code) => (d.item_attributes || []).find((a) => a.code === code)?.title || "";
 
 // Nouveau titre et nouvelle description par l'IA. En cas d'échec, l'annonce est republiée telle quelle.
-async function rewritten(uid, details, photos) {
+async function rewritten(uid, details) {
   try {
-    const images = photos.slice(0, 4).map((p) => {
-      const [, media_type, data] = p.match(/^data:([^;]+);base64,(.*)$/) || [];
-      return { media_type: /png|webp|gif/.test(media_type) ? media_type : "image/jpeg", data };
-    }).filter((i) => i.data);
     const style = await styleExamples(uid).catch(() => []);
     const r = await rewriteListing({
       item: {
@@ -27,7 +23,6 @@ async function rewritten(uid, details, photos) {
         condition: details.status || attrTitle(details, "condition"),
         price: Number(details.price?.amount ?? details.price) || null,
       },
-      images,
       style,
     });
     return { ...details, title: r.title, description: r.description };
@@ -48,7 +43,7 @@ export async function repostItem(uid, itemId, { price, rewrite } = {}) {
   await saveBackup(uid, itemId, details);
 
   // On crée d'abord la nouvelle annonce, on ne supprime l'ancienne qu'en cas de succès.
-  const src = rewrite ? await rewritten(uid, details, photos) : details;
+  const src = rewrite ? await rewritten(uid, details) : details;
   const created = await call(uid, "createItem", src, photos, price);
   created.rewritten = src !== details;
   await call(uid, "deleteItem", itemId);

@@ -283,10 +283,11 @@ const REWRITE_SCHEMA = {
 /**
  * Réécrit une annonce qui n'a pas trouvé preneur : mêmes informations, nouvelle formulation et meilleurs mots-clés.
  * @param {{ item: { title: string, description: string, brand?: string, size?: string, condition?: string, price?: number },
- *   images?: { media_type: string, data: string }[], style?: object[], titleMax?: number }} req
+ *   style?: object[], titleMax?: number }} req
+ * Sans photo et avec Haiku : il ne s'agit que de reformuler un texte dont tous les faits sont déjà connus (environ 3 000 tokens, en grande partie en cache).
  */
-export async function rewriteListing({ item, images = [], style = [], titleMax = 100 }) {
-  const { aiModel, listingFooter, descStyle } = await getSettings();
+export async function rewriteListing({ item, style = [], titleMax = 100 }) {
+  const { listingFooter, descStyle } = await getSettings();
   const anthropic = await getClient();
   const footer = String(listingFooter || "").trim();
   let old = String(item.description || "").trim();
@@ -298,7 +299,7 @@ export async function rewriteListing({ item, images = [], style = [], titleMax =
       text: `MODE RÉÉCRITURE. L'annonce ci-dessous est en ligne depuis un moment sans aucun favori : elle va être republiée.
 Réécris son titre et sa description pour qu'elle accroche davantage dans les recherches et au premier coup d'œil.
 - Garde exactement les mêmes faits : marque, taille, état, défauts, matière, mesures, détails. N'en retire aucun qui compte pour l'acheteur
-  (surtout les défauts) et n'en ajoute aucun qui ne soit ni dans l'ancienne annonce ni clairement visible sur les photos.
+  (surtout les défauts) et n'en ajoute aucun qui ne soit pas dans l'ancienne annonce.
 - Change vraiment la formulation : autre phrase d'accroche, mots-clés de recherche plus pertinents et dans un autre ordre (synonymes que tapent les acheteurs).
 - Ignore observations, prix et to_check : seuls le titre et la description sont demandés.
 - Ne parle ni d'envoi, ni de lot, ni de remise : la phrase de fin du vendeur est ajoutée ensuite.`,
@@ -311,20 +312,14 @@ Réécris son titre et sa description pour qu'elle accroche davantage dans les r
     .filter(Boolean)
     .join("\n");
   const response = await anthropic.beta.messages.create({
-    model: aiModel || "claude-opus-5-5",
+    model: "claude-haiku-5-5", // pas de repli serveur pour Haiku : un refus fait republier l'annonce telle quelle
     max_tokens: 8000,
     output_config: { effort: "low", format: { type: "json_schema", schema: REWRITE_SCHEMA } },
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
     system,
     messages: [
       {
         role: "user",
         content: [
-          ...images.slice(0, 4).flatMap((img, i) => [
-            { type: "text", text: `Photo ${i + 1}` },
-            { type: "image", source: { type: "base64", media_type: img.media_type, data: img.data } },
-          ]),
           { type: "text", text: `${facts}\n\nTitre actuel : ${item.title}\n\nDescription actuelle :\n${old}\n\nTitre de ${titleMax} caractères au plus. Réécris l'annonce.` },
         ],
       },
