@@ -62,6 +62,39 @@ const decodeHtml = (s) =>
     .replace(/&gt;/g, ">")
     .replace(/&nbsp;|\u00a0/g, " ");
 
+/** Description d'une annonce, lue dans les données de la page web (/items/ID). Une description longue y est rangée
+ *  à part (« "description":"$160" » renvoie à une ligne « 160:T<taille en octets>,<texte> »). */
+export function parseItemDescription(html) {
+  let data = "";
+  const re = /self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)/g;
+  for (let m; (m = re.exec(html)); ) {
+    try {
+      data += JSON.parse(`"${m[1]}"`);
+    } catch {
+      // morceau illisible : ignoré
+    }
+  }
+  for (const m of data.matchAll(/"description":"((?:[^"\\]|\\.)*)"/g)) {
+    const ref = m[1].match(/^\$([0-9a-f]+)$/)?.[1];
+    if (ref) {
+      const row = new RegExp(`(?:^|\\n)${ref}:T([0-9a-f]+),`).exec(data);
+      if (!row) continue;
+      const start = row.index + row[0].length;
+      const bytes = new TextEncoder().encode(data.slice(start, start + parseInt(row[1], 16) + 16));
+      const text = new TextDecoder().decode(bytes.slice(0, parseInt(row[1], 16))).trim();
+      if (text.length > 20) return text;
+      continue;
+    }
+    if (m[1].length < 20) continue;
+    try {
+      return JSON.parse(`"${m[1]}"`).trim();
+    } catch {
+      // suivante
+    }
+  }
+  return "";
+}
+
 /** Articles d'une page de recherche Vinted (HTML). */
 export function parseCatalogPage(html) {
   const out = new Map();
@@ -436,6 +469,11 @@ export function createClient(transport) {
     for (const it of top) {
       if (out.length >= n) break;
       let description = it.description || "";
+      if (!description && transport.page) {
+        // Une page à la fois, sans se presser : Vinted limite vite les ouvertures de pages d'annonces.
+        await new Promise((r) => setTimeout(r, 1500 + Math.random() * 1500));
+        description = parseItemDescription(await transport.page(`/items/${it.id}`).catch(() => ""));
+      }
       if (!description) {
         for (const path of ROUTES.publicItem(it.id)) {
           try {

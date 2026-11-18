@@ -73,6 +73,7 @@ export const DEFAULT_CONFIG = {
     perRun: 5, // nombre d'annonces republiées par passage
     runEveryMinutes: 60,
     excludedIds: [], // seules les annonces sans favori ni conversation sont republiées
+    rewrite: false, // titre et description réécrits par l'IA à chaque republication
   },
   favourites: {
     enabled: false,

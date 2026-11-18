@@ -268,6 +268,79 @@ export function trimTitle(title, max) {
   return cut.slice(0, Math.max(cut.lastIndexOf(" "), Math.floor(max * 0.6))).trim();
 }
 
+// ---------------- Réécriture à la republication ----------------
+
+const REWRITE_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string" },
+    description: { type: "string" },
+  },
+  required: ["title", "description"],
+  additionalProperties: false,
+};
+
+/**
+ * Réécrit une annonce qui n'a pas trouvé preneur : mêmes informations, nouvelle formulation et meilleurs mots-clés.
+ * @param {{ item: { title: string, description: string, brand?: string, size?: string, condition?: string, price?: number },
+ *   images?: { media_type: string, data: string }[], style?: object[], titleMax?: number }} req
+ */
+export async function rewriteListing({ item, images = [], style = [], titleMax = 100 }) {
+  const { aiModel, listingFooter, descStyle } = await getSettings();
+  const anthropic = await getClient();
+  const footer = String(listingFooter || "").trim();
+  let old = String(item.description || "").trim();
+  if (footer && old.endsWith(footer)) old = old.slice(0, -footer.length).trim();
+  const system = [
+    { type: "text", text: listingSystem(descStyle) },
+    {
+      type: "text",
+      text: `MODE RÉÉCRITURE. L'annonce ci-dessous est en ligne depuis un moment sans aucun favori : elle va être republiée.
+Réécris son titre et sa description pour qu'elle accroche davantage dans les recherches et au premier coup d'œil.
+- Garde exactement les mêmes faits : marque, taille, état, défauts, matière, mesures, détails. N'en retire aucun qui compte pour l'acheteur
+  (surtout les défauts) et n'en ajoute aucun qui ne soit ni dans l'ancienne annonce ni clairement visible sur les photos.
+- Change vraiment la formulation : autre phrase d'accroche, mots-clés de recherche plus pertinents et dans un autre ordre (synonymes que tapent les acheteurs).
+- Ignore observations, prix et to_check : seuls le titre et la description sont demandés.
+- Ne parle ni d'envoi, ni de lot, ni de remise : la phrase de fin du vendeur est ajoutée ensuite.`,
+    },
+  ];
+  const styleText = styleBlock(style);
+  if (styleText) system.push({ type: "text", text: styleText.trim() });
+  system[system.length - 1].cache_control = { type: "ephemeral" };
+  const facts = [item.brand && `Marque : ${item.brand}`, item.size && `Taille : ${item.size}`, item.condition && `État : ${item.condition}`, item.price && `Prix : ${item.price} €`]
+    .filter(Boolean)
+    .join("\n");
+  const response = await anthropic.beta.messages.create({
+    model: aiModel || "claude-opus-5-5",
+    max_tokens: 8000,
+    output_config: { effort: "low", format: { type: "json_schema", schema: REWRITE_SCHEMA } },
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system,
+    messages: [
+      {
+        role: "user",
+        content: [
+          ...images.slice(0, 4).flatMap((img, i) => [
+            { type: "text", text: `Photo ${i + 1}` },
+            { type: "image", source: { type: "base64", media_type: img.media_type, data: img.data } },
+          ]),
+          { type: "text", text: `${facts}\n\nTitre actuel : ${item.title}\n\nDescription actuelle :\n${old}\n\nTitre de ${titleMax} caractères au plus. Réécris l'annonce.` },
+        ],
+      },
+    ],
+  });
+  if (response.stop_reason === "refusal") throw new Error("L'IA n'a pas pu réécrire cette annonce.");
+  const text = response.content.find((b) => b.type === "text")?.text;
+  if (!text) throw new Error("Réponse vide de l'IA.");
+  const out = JSON.parse(text);
+  const title = trimTitle(out.title, titleMax);
+  let description = String(out.description || "").trim();
+  if (!title || description.length < 20) throw new Error("Réécriture incomplète.");
+  if (footer) description = `${description}\n\n${footer}`;
+  return { title, description, usage: response.usage || null };
+}
+
 // ---------------- Création d'annonces en lot ----------------
 
 const GROUP_SCHEMA = {

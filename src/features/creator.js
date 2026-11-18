@@ -147,7 +147,7 @@ export async function styleExamples(uid) {
   const ids = [...new Set(String(styleProfiles || "").split("\n").map(memberId).filter(Boolean))].slice(0, 5);
   let models = [];
   if (ids.length && pasted.length < 4) {
-    models = await cached(uid, `creatorModels:${ids.join(",")}`, 3 * 86400000, async () => {
+    models = await cached(uid, `creatorModels2:${ids.join(",")}`, 3 * 86400000, async () => {
       const out = [];
       for (const id of ids) {
         const got = await call(uid, "memberListings", id, ids.length > 2 ? 2 : 3).catch(() => []);

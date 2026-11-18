@@ -1,13 +1,45 @@
-// Republication automatique : recrée l'annonce à l'identique (nouvelles photos envoyées, même contenu)
+// Republication automatique : recrée l'annonce (nouvelles photos envoyées, même contenu, ou texte réécrit par l'IA si l'option est active)
 // puis supprime l'ancienne, ce qui la remet en tête des résultats de recherche.
 import { call, toDataUrl, photoUrls } from "../lib/vinted.js";
 import { getAcc, setAcc, getConfig, getSettings, log } from "../lib/storage.js";
 import { humanDelay } from "../lib/util.js";
 import { getItems, isActive, postedAt, remapItemId, setMeta, syncWardrobe } from "./items.js";
 import { saveBackup } from "./backup.js";
+import { rewriteListing } from "../lib/ai.js";
+import { styleExamples } from "./creator.js";
 
-export async function repostItem(uid, itemId, { price } = {}) {
+const attrTitle = (d, code) => (d.item_attributes || []).find((a) => a.code === code)?.title || "";
+
+// Nouveau titre et nouvelle description par l'IA. En cas d'échec, l'annonce est republiée telle quelle.
+async function rewritten(uid, details, photos) {
+  try {
+    const images = photos.slice(0, 4).map((p) => {
+      const [, media_type, data] = p.match(/^data:([^;]+);base64,(.*)$/) || [];
+      return { media_type: /png|webp|gif/.test(media_type) ? media_type : "image/jpeg", data };
+    }).filter((i) => i.data);
+    const style = await styleExamples(uid).catch(() => []);
+    const r = await rewriteListing({
+      item: {
+        title: details.title,
+        description: details.description,
+        brand: details.brand_dto?.title || details.brand || "",
+        size: details.size_title || attrTitle(details, "size"),
+        condition: details.status || attrTitle(details, "condition"),
+        price: Number(details.price?.amount ?? details.price) || null,
+      },
+      images,
+      style,
+    });
+    return { ...details, title: r.title, description: r.description };
+  } catch (e) {
+    await log(uid, "Republication", `Réécriture impossible pour « ${details.title} » (${e.message}) : republiée telle quelle.`, "error");
+    return details;
+  }
+}
+
+export async function repostItem(uid, itemId, { price, rewrite } = {}) {
   const details = await call(uid, "itemDetails", itemId);
+  rewrite ??= !!(await getConfig(uid)).repost.rewrite;
   const photos = [];
   for (const url of photoUrls(details)) photos.push(await toDataUrl(url));
   if (!photos.length) throw new Error("Annonce sans photo, republication impossible");
@@ -16,7 +48,9 @@ export async function repostItem(uid, itemId, { price } = {}) {
   await saveBackup(uid, itemId, details);
 
   // On crée d'abord la nouvelle annonce, on ne supprime l'ancienne qu'en cas de succès.
-  const created = await call(uid, "createItem", details, photos, price);
+  const src = rewrite ? await rewritten(uid, details, photos) : details;
+  const created = await call(uid, "createItem", src, photos, price);
+  created.rewritten = src !== details;
   await call(uid, "deleteItem", itemId);
   await remapItemId(uid, itemId, created.id);
   const prevCount = (await getAcc(uid, "itemMeta", {}))[created.id]?.repostCount || 0;
@@ -89,7 +123,7 @@ export async function run(uid) {
     try {
       const created = await repostItem(uid, it.id);
       done++;
-      await log(uid, "Republication", `« ${it.title} » republiée (nouvel id ${created.id})`);
+      await log(uid, "Republication", `« ${it.title} » republiée${created.rewritten ? " et réécrite" : ""} (nouvel id ${created.id})`);
     } catch (e) {
       await log(uid, "Republication", `Échec sur « ${it.title} » : ${e.message}`, "error");
       if (e.status === 429) break; // limite de débit : on arrête pour ce passage

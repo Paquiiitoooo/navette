@@ -510,10 +510,11 @@ async function automationsView(root, s) {
       ? "Ce compte tourne sur le serveur cloud, avec une pause aléatoire entre chaque action."
       : "Les actions partent de votre navigateur, avec une pause aléatoire entre chacune. Laissez Chrome ouvert pour qu'elles tournent."}</p>
 
-    ${robot("repost", "Republication automatique", "Recrée à l'identique les annonces qui n'intéressent personne (aucun favori, aucune conversation, quel que soit le nombre de vues) puis supprime l'ancienne, pour les remettre en tête des recherches. Les autres ne sont jamais touchées.",
+    ${robot("repost", "Republication automatique", "Recrée les annonces qui n'intéressent personne (aucun favori, aucune conversation, quel que soit le nombre de vues) puis supprime l'ancienne, pour les remettre en tête des recherches. Les autres ne sont jamais touchées.",
       num("repost.intervalHours", "Republier après", "Âge minimum d'une annonce avant de la republier.", "heures") +
       num("repost.perRun", "Annonces par passage", "", "annonces") +
-      num("repost.runEveryMinutes", "Un passage toutes les", "", "minutes"))}
+      num("repost.runEveryMinutes", "Un passage toutes les", "", "minutes") +
+      sw("repost.rewrite", "Réécrire l'annonce avec l'IA", "Nouveau titre et nouvelle description à chaque republication, avec les mêmes informations (taille, état, défauts), dans le style de vos profils modèles. S'applique aussi au bouton « Republier ». Sans clé API, l'annonce est republiée telle quelle."))}
 
     ${robot("favourites", "Messages aux favoris", "Écrit aux membres qui ajoutent un article en favori, avec une offre si vous le souhaitez.",
       num("favourites.delayMinutes", "Attendre avant d'écrire", "Laisse le temps à l'acheteur de continuer sa visite.", "minutes") +
@@ -693,7 +694,8 @@ async function settingsView(root, s) {
       <div class="form-row"><label class="label" for="descStyle">Style des descriptions<span class="help">« Structuré » : lignes taille, mesures, matière, état, détails et hashtags, comme les boutiques qui vendent le plus. « Sobre » : quelques phrases courtes.</span></label>
         <select id="descStyle"><option value="structured">Structuré, avec puces et hashtags</option><option value="sober">Sobre, texte court sans emoji</option></select></div>
       <div class="form-row stack"><label class="label" for="styleProfiles">Profils modèles<span class="help">Liens de profils Vinted qui vendent beaucoup, un par ligne (vinted.fr/member/…). Navette lit leurs annonces les plus aimées et l'IA imite leur façon d'écrire, jamais leur contenu. Rafraîchi tous les 3 jours.</span></label>
-        <textarea id="styleProfiles" placeholder="https://www.vinted.fr/member/12345678-boutique"></textarea></div>
+        <textarea id="styleProfiles" placeholder="https://www.vinted.fr/member/12345678-boutique"></textarea>
+        <div><button class="btn ghost small" id="suggestProfiles" type="button">Proposer des boutiques vintage qui vendent beaucoup</button></div></div>
       <div class="form-row stack"><label class="label" for="styleSamples">Annonces modèles<span class="help">Collez des descriptions qui vendent (les vôtres ou d'autres), séparées par une ligne « --- ». Prioritaires sur les profils. Une première ligne « Titre : … » est facultative.</span></label>
         <textarea id="styleSamples" rows="6" placeholder="Titre : Pull Ralph Lauren col rond bleu marine taille M&#10;Pull Ralph Lauren en maille de coton, le basique preppy par excellence.&#10;📏 Taille : M, taille normalement&#10;…&#10;---&#10;(annonce suivante)"></textarea></div>
       <div class="form-row"><span class="label">Vérifier la clé</span><div><button class="btn" id="testai">Tester la clé</button></div></div>
@@ -736,6 +738,21 @@ async function settingsView(root, s) {
     seller: Object.fromEntries($$("[data-seller]", root).map((el) => [el.dataset.seller, el.value])),
   });
   $("#save").onclick = (e) => busy(e.target, () => bg("saveSettings", read()), "Réglages enregistrés.");
+  // Boutiques françaises d'achat-revente vintage avec beaucoup de ventes (relevé de novembre 2026).
+  $("#suggestProfiles").onclick = () => {
+    const el = $("#styleProfiles");
+    const have = el.value.trim();
+    const add = [
+      "https://www.vinted.fr/member/54740251-french-59-vintage",
+      "https://www.vinted.fr/member/156690736-msvintagepicks",
+      "https://www.vinted.fr/member/3187503957-vintwearhouse",
+      "https://www.vinted.fr/member/27571678-bartiz59",
+      "https://www.vinted.fr/member/14496247-floriane-homont",
+    ].filter((u) => !have.includes(u.match(/member\/(\d+)/)[1]));
+    el.value = [have, ...add].filter(Boolean).join("\n");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    toast("Profils ajoutés : pensez à enregistrer. Navette en utilise 5 au plus.");
+  };
   $("#testai").onclick = (e) =>
     busy(e.target, async () => {
       await bg("saveSettings", read());
