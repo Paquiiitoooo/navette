@@ -5,6 +5,9 @@
 // web de Vinted ; si Vinted en change une, il suffit de la corriger ici (onglet "Diagnostic" du
 // tableau de bord pour tester les routes de lecture).
 
+// Marque « Sans marque » du formulaire de Vinted (GET /brands/1 : slug « emptybrand »).
+export const NO_BRAND_ID = 1;
+
 export const ROUTES = {
   currentUser: () => `/users/current`,
   user: (id) => `/users/${id}`,
@@ -195,6 +198,8 @@ export function createClient(transport) {
   const attrId = (src, code) => (src.item_attributes || []).find((a) => a.code === code)?.ids?.[0] ?? null;
 
   function buildItemPayload(src, { photoIds, price, id = null } = {}) {
+    const brandId = src.brand_id || src.brand_dto?.id || null;
+    const brand = String(src.brand ?? src.brand_dto?.title ?? "").trim() || null;
     return {
       item: {
         id,
@@ -202,8 +207,10 @@ export function createClient(transport) {
         temp_uuid: crypto.randomUUID(),
         title: src.title,
         description: src.description,
-        brand_id: src.brand_id ?? src.brand_dto?.id ?? null,
-        brand: src.brand ?? src.brand_dto?.title ?? null,
+        // Vinted exige une marque. « Sans marque » dans son formulaire = marque n° 1 (« emptybrand »).
+        // Une marque tapée à la main, absente de la liste, reste acceptée (brand_id vide, brand = le nom).
+        brand_id: brandId || (brand ? null : NO_BRAND_ID),
+        brand,
         size_id: src.size_id ?? attrId(src, "size"),
         catalog_id: src.catalog_id,
         isbn: src.isbn ?? null,
