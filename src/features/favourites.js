@@ -10,7 +10,10 @@ function parseFavourite(n) {
   const text = `${n.body || ""} ${n.title || ""}`;
   const isFav = n.entry_type === 20 || /favori|favourite|favorite|aime/i.test(text);
   if (!isFav) return null;
-  const userId = n.user_id || n.link?.match(/member[s]?[/?=](?:id=)?(\d+)/)?.[1] || n.link?.match(/user_id=(\d+)/)?.[1];
+  // Le membre qui a mis en favori est dans le lien (« /items/ID/want_it/new?offering_id=MEMBRE ») ; user_id est le
+  // destinataire de la notification, c'est-à-dire le vendeur lui-même (novembre 2026).
+  const userId =
+    n.link?.match(/offering_id=(\d+)/)?.[1] || n.link?.match(/member[s]?[/?=](?:id=)?(\d+)/)?.[1] || n.link?.match(/user_id=(\d+)/)?.[1] || n.user_id;
   const itemId = n.subject_id || n.link?.match(/items?[/?=](?:id=)?(\d+)/)?.[1];
   if (!userId || !itemId) return null;
   const at = n.updated_at ? new Date(n.updated_at).getTime() : Date.now();
@@ -35,7 +38,7 @@ export async function run(uid) {
     }
     return;
   }
-  const favs = notifs.map(parseFavourite).filter(Boolean);
+  const favs = notifs.map(parseFavourite).filter((f) => f && f.userId !== String(uid)); // jamais à soi-même
   if (!favs.length) return;
 
   const items = await getItems(uid);
