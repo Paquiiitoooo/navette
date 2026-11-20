@@ -53,7 +53,7 @@ export function addPhoto(id, { data, group, sku, name, order }) {
   const m = readMeta(id);
   if (m.status !== "uploading") throw err("Ce dépôt est déjà terminé.");
   if (m.photos.length >= MAX_PHOTOS) throw err(`${MAX_PHOTOS} photos au maximum par dépôt.`);
-  const buf = Buffer.from(String(data || ""), "base64");
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(String(data || ""), "base64");
   if (buf.length < 100 || buf[0] !== 0xff || buf[1] !== 0xd8) throw err("Ce fichier n'est pas une photo JPEG.");
   const n = Number.isInteger(order) ? order : m.photos.length;
   if (m.photos.some((p) => p.n === n)) return summary(m); // renvoi après coupure : déjà reçue
@@ -64,8 +64,27 @@ export function addPhoto(id, { data, group, sku, name, order }) {
   return summary(m);
 }
 
-export function finishBatch(id) {
+// Photo envoyée en binaire (image/jpeg), dès qu'elle est prête sur le téléphone : article et SKU sont fixés à la fin.
+export function addPhotoRaw(id, buf, query) {
+  return addPhoto(id, { data: buf, group: Number(query.get("group")) || 0, sku: query.get("sku") || "", name: query.get("name") || "", order: Number(query.get("n")) });
+}
+
+/** Fin du dépôt. photos (facultatif) : [{ n, group, sku }] dans l'ordre voulu ; les photos absentes de la liste sont effacées. */
+export function finishBatch(id, { photos, mode } = {}) {
   const m = readMeta(id);
+  if (mode) m.mode = mode === "loose" ? "loose" : "groups";
+  if (Array.isArray(photos)) {
+    const byN = new Map(m.photos.map((p) => [p.n, p]));
+    const kept = [];
+    for (const [order, a] of photos.entries()) {
+      const p = byN.get(Number(a.n));
+      if (!p) continue;
+      kept.push({ ...p, group: Number(a.group) || 0, sku: String(a.sku || "").trim().slice(0, 40), order });
+      byN.delete(p.n);
+    }
+    for (const p of byN.values()) fs.rmSync(path.join(DIR, id, `${p.n}.jpg`), { force: true });
+    m.photos = kept;
+  }
   if (!m.photos.length) {
     fs.rmSync(path.join(DIR, id), { recursive: true, force: true });
     throw err("Aucune photo reçue.");

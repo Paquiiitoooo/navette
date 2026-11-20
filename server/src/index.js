@@ -139,7 +139,8 @@ const routes = [
   // Dépôt de photos depuis le téléphone : envoi avec la clé de dépôt, lecture et suppression avec le jeton.
   ["POST", /^\/depot\/batches$/, async (_, body) => depot.createBatch(body), { depot: true }],
   ["POST", /^\/depot\/batches\/([\w-]+)\/photos$/, async ([id], body) => depot.addPhoto(id, body), { depot: true }],
-  ["POST", /^\/depot\/batches\/([\w-]+)\/done$/, async ([id]) => depot.finishBatch(id), { depot: true }],
+  ["POST", /^\/depot\/batches\/([\w-]+)\/done$/, async ([id], body) => depot.finishBatch(id, body), { depot: true }],
+  ["POST", /^\/depot\/batches\/([\w-]+)\/raw$/, async ([id], body, url) => depot.addPhotoRaw(id, body, url.searchParams), { depot: true, raw: true }],
   ["GET", /^\/depot\/batches$/, async () => depot.listBatches()],
   ["GET", /^\/depot\/batches\/([\w-]+)$/, async ([id]) => depot.getBatch(id)],
   ["GET", /^\/depot\/batches\/([\w-]+)\/photos\/(\d+)$/, async ([id, n]) => depot.getPhoto(id, n)],
@@ -233,14 +234,18 @@ const server = http.createServer(async (req, res) => {
   if (!opts.public && !authorized(req) && !(opts.depot && depot.depotAuthorized(req, TOKEN))) return send(res, 401, { error: "Jeton invalide" });
 
   try {
-    let raw = "";
+    const chunks = [];
+    let size = 0;
     for await (const chunk of req) {
-      raw += chunk;
-      if (raw.length > 50 * 1024 * 1024) throw Object.assign(new Error("Requête trop volumineuse"), { httpStatus: 413 });
+      chunks.push(chunk);
+      size += chunk.length;
+      if (size > 50 * 1024 * 1024) throw Object.assign(new Error("Requête trop volumineuse"), { httpStatus: 413 });
     }
-    const body = raw ? JSON.parse(raw) : {};
+    const buf = Buffer.concat(chunks);
+    // Corps binaire (photo du dépôt) ou JSON.
+    const body = opts.raw ? buf : buf.length ? JSON.parse(buf.toString("utf8")) : {};
     const params = url.pathname.match(re).slice(1);
-    send(res, 200, { ok: true, data: (await handler(params, body)) ?? null });
+    send(res, 200, { ok: true, data: (await handler(params, body, url)) ?? null });
   } catch (e) {
     // Les erreurs Vinted (session expirée, 429…) sont renvoyées telles quelles à l'extension, qui les affiche.
     send(res, e.httpStatus || 200, { ok: false, error: e.message, status: e.status });

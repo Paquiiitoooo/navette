@@ -34,6 +34,9 @@ export const DEPOT_PAGE = `<!doctype html>
   .thumbs:empty { display: none; }
   .th { position: relative; }
   .th img { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 8px; display: block; background: var(--line-soft); }
+  .th.wait img { opacity: .55; }
+  .th.err img { outline: 2px solid var(--bad); }
+  .th .ok { position: absolute; left: 4px; bottom: 4px; width: 16px; height: 16px; border-radius: 50%; background: var(--ok); color: #fff; font-size: 11px; line-height: 16px; text-align: center; }
   .th button { position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(0,0,0,.6); color: #fff; font-size: 15px; line-height: 24px; padding: 0; }
   .btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 16px; border: 1px solid var(--line); border-radius: 11px;
     background: var(--surface); color: var(--text); font: inherit; font-weight: 600; }
@@ -87,9 +90,6 @@ export const DEPOT_PAGE = `<!doctype html>
   let seq = 0;
 
   function render() {
-    const total = S.articles.reduce((n, a) => n + a.photos.length, 0);
-    $("#count").textContent = total ? total + " photo" + (total > 1 ? "s" : "") : "";
-    $("#foot").hidden = !total;
     const groups = S.mode === "groups";
     main.innerHTML =
       '<div class="seg" role="group" aria-label="Mode"><button data-mode="groups" aria-pressed="' + groups + '">Par article</button>' +
@@ -101,10 +101,12 @@ export const DEPOT_PAGE = `<!doctype html>
         '<section class="card ' + (groups && i === S.current ? "current" : "") + '" data-i="' + i + '">' +
         (groups ? '<div class="card-head"><b>Article ' + (i + 1) + '</b><input type="text" class="sku" placeholder="SKU (facultatif)" value="' + esc(a.sku) + '" autocapitalize="characters" autocomplete="off">' +
           (S.articles.length > 1 ? '<button class="x" data-del-article aria-label="Supprimer cet article">×</button>' : "") + "</div>" : "") +
-        '<div class="thumbs">' + a.photos.map((p) => '<div class="th"><img src="' + p.url + '" alt=""><button data-del="' + p.id + '" aria-label="Retirer cette photo">×</button></div>').join("") + "</div>" +
+        '<div class="thumbs">' + a.photos.map((p) => '<div class="th ' + (p.state === "sent" ? "" : p.state === "error" ? "err" : "wait") + '" data-th="' + p.id + '"><img src="' + (p.thumb || "") + '" alt="" decoding="async">' +
+          (p.state === "sent" ? '<span class="ok" aria-label="Envoyée">✓</span>' : "") + '<button data-del="' + p.id + '" aria-label="Retirer cette photo">×</button></div>').join("") + "</div>" +
         '<button class="btn ' + (a.photos.length ? "" : "primary") + '" data-add>' + (a.photos.length ? "Ajouter des photos" : "📷 Prendre ou choisir des photos") + "</button></section>"
       ).join("") +
       (groups ? '<button class="btn dashed" id="next">＋ Article suivant</button>' : "");
+    progress();
 
     main.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => switchMode(b.dataset.mode)));
     main.querySelectorAll(".card").forEach((card) => {
@@ -123,6 +125,7 @@ export const DEPOT_PAGE = `<!doctype html>
         const a = S.articles[i];
         a.photos = a.photos.filter((p) => String(p.id) !== b.dataset.del);
         render();
+        progress();
       }));
     });
     const next = $("#next");
@@ -144,25 +147,119 @@ export const DEPOT_PAGE = `<!doctype html>
     render();
   }
 
+  // Chaque photo est préparée (miniature + version 1600 px) puis envoyée dès qu'elle est choisie, en arrière-plan :
+  // au moment de toucher « Envoyer », la plupart sont déjà sur le serveur. Article et SKU sont fixés à la fin.
+  const PREP = 2; // photos décodées en même temps (mémoire du téléphone)
+  const UP = 3; // envois en parallèle
+  let batchP = null; // dépôt en cours sur le serveur
+  const waitingPrep = [];
+  const waitingUp = [];
+  let prepping = 0;
+  let uploading = 0;
+
+  const allPhotos = () => S.articles.flatMap((a) => a.photos);
+  const alive = (p) => allPhotos().includes(p);
+
+  function progress() {
+    const list = allPhotos();
+    const n = list.length;
+    const sent = list.filter((p) => p.state === "sent").length;
+    const failed = list.filter((p) => p.state === "error").length;
+    $("#count").textContent = n ? n + " photo" + (n > 1 ? "s" : "") : "";
+    $("#foot").hidden = !n;
+    if (!n) return;
+    $("#bar").hidden = false;
+    $("#bar i").style.width = Math.round((sent / n) * 100) + "%";
+    if (S.sending) return;
+    setStatus(sent === n ? "Toutes les photos sont prêtes (" + n + ")." : failed ? sent + " / " + n + " prêtes · " + failed + " en échec, nouvel essai à l'envoi" : "Préparation en arrière-plan : " + sent + " / " + n + " prêtes…", failed && sent + failed === n);
+  }
+
+  function paintThumb(p) {
+    const el = main.querySelector('[data-th="' + p.id + '"]');
+    if (!el) return;
+    el.className = "th " + (p.state === "sent" ? "" : p.state === "error" ? "err" : "wait");
+    const img = el.querySelector("img");
+    if (p.thumb && img.getAttribute("src") !== p.thumb) img.src = p.thumb;
+    if (p.state === "sent" && !el.querySelector(".ok")) img.insertAdjacentHTML("afterend", '<span class="ok" aria-label="Envoyée">✓</span>');
+  }
+
+  const toBlob = (c, q) => new Promise((r) => c.toBlob(r, "image/jpeg", q));
+
+  async function prepare(p) {
+    const bmp = await createImageBitmap(p.file, { imageOrientation: "from-image" });
+    const draw = (max, q) => {
+      const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      return toBlob(c, q);
+    };
+    try {
+      p.thumb = URL.createObjectURL(await draw(240, 0.7));
+      paintThumb(p);
+      p.blob = await draw(1600, 0.88);
+    } finally {
+      bmp.close();
+    }
+  }
+
+  async function upload(p) {
+    if (!batchP) batchP = api("POST", "/depot/batches", { mode: S.mode }).catch((e) => { batchP = null; throw e; });
+    const batch = await batchP;
+    p.batch = batch.id;
+    const q = "n=" + p.id + "&name=" + encodeURIComponent(p.file.name || "photo.jpg");
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const res = await fetch("/depot/batches/" + batch.id + "/raw?" + q, { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "image/jpeg" }, body: p.blob });
+        if (res.status === 401) throw new Error("Lien expiré ou invalide : rescannez le QR code dans Navette.");
+        const json = await res.json().catch(() => null);
+        if (!json || !json.ok) throw new Error((json && json.error) || "Le serveur a répondu " + res.status);
+        return;
+      } catch (e) {
+        if (attempt >= 3) throw e;
+        await new Promise((r) => setTimeout(r, 1500 * attempt));
+      }
+    }
+  }
+
+  function pump() {
+    while (prepping < PREP && waitingPrep.length) {
+      const p = waitingPrep.shift();
+      if (!alive(p)) continue;
+      prepping++;
+      prepare(p)
+        .then(() => { if (alive(p)) waitingUp.push(p); })
+        .catch(() => { p.state = "error"; p.error = "Photo illisible"; paintThumb(p); })
+        .finally(() => { prepping--; progress(); pump(); });
+    }
+    while (uploading < UP && waitingUp.length) {
+      const p = waitingUp.shift();
+      if (!alive(p)) continue;
+      uploading++;
+      upload(p)
+        .then(() => { p.state = "sent"; p.blob = null; })
+        .catch((e) => { p.state = "error"; p.error = e.message; })
+        .finally(() => { uploading--; paintThumb(p); progress(); pump(); });
+    }
+    if (!prepping && !uploading && idle) { const f = idle; idle = null; f(); }
+  }
+  let idle = null;
+  const whenIdle = () => new Promise((r) => { idle = r; pump(); });
+
   $("#file").onchange = (e) => {
-    const files = [...e.target.files].filter((f) => f.type.startsWith("image/"));
+    const files = [...e.target.files].filter((f) => f.type.startsWith("image/") || /[.](heic|heif|jpe?g|png|webp)$/i.test(f.name));
     const a = S.articles[S.current];
-    for (const f of files) a.photos.push({ id: ++seq, file: f, url: URL.createObjectURL(f) });
+    for (const f of files) {
+      const p = { id: ++seq, file: f, state: "wait", thumb: "" };
+      a.photos.push(p);
+      waitingPrep.push(p);
+    }
     e.target.value = "";
     render();
+    progress();
+    pump();
     window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
   };
-
-  // Photo réduite à 1600 px de côté, orientation du téléphone appliquée, en JPEG.
-  async function toJpeg(file) {
-    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-    const c = document.createElement("canvas");
-    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
-    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-    bmp.close();
-    return c.toDataURL("image/jpeg", 0.88).split(",")[1];
-  }
 
   async function api(method, path, body) {
     const res = await fetch(path, { method, headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -180,21 +277,21 @@ export const DEPOT_PAGE = `<!doctype html>
     if (!list.length || S.sending) return;
     S.sending = true;
     $("#send").disabled = true;
-    $("#bar").hidden = false;
     try {
-      const batch = await api("POST", "/depot/batches", { mode: S.mode });
-      for (let i = 0; i < list.length; i++) {
-        setStatus("Envoi " + (i + 1) + " / " + list.length + "…");
-        const { p, group, sku } = list[i];
-        const data = await toJpeg(p.file);
-        for (let attempt = 1; ; attempt++) {
-          try { await api("POST", "/depot/batches/" + batch.id + "/photos", { data, group, sku, name: p.file.name, order: i }); break; }
-          catch (e) { if (attempt >= 3) throw e; await new Promise((r) => setTimeout(r, 1500 * attempt)); }
-        }
-        $("#bar i").style.width = Math.round(((i + 1) / list.length) * 100) + "%";
-      }
-      await api("POST", "/depot/batches/" + batch.id + "/done");
-      S.articles.flatMap((a) => a.photos).forEach((p) => URL.revokeObjectURL(p.url));
+      // Les photos en échec repartent (préparation ou envoi selon l'étape où elles ont échoué).
+      for (const { p } of list) if (p.state === "error") { p.state = "wait"; (p.blob ? waitingUp : waitingPrep).push(p); paintThumb(p); }
+      const tick = setInterval(() => {
+        const sent = list.filter((x) => x.p.state === "sent").length;
+        setStatus("Envoi : " + sent + " / " + list.length + " photos…");
+      }, 400);
+      await whenIdle();
+      clearInterval(tick);
+      const failed = list.filter((x) => x.p.state !== "sent");
+      if (failed.length) throw new Error(failed.length + " photo" + (failed.length > 1 ? "s" : "") + " non envoyée" + (failed.length > 1 ? "s" : "") + " (" + (failed[0].p.error || "erreur") + "). Touchez « Envoyer » pour réessayer, ou retirez-les.");
+      const batch = await batchP;
+      await api("POST", "/depot/batches/" + batch.id + "/done", { mode: S.mode, photos: list.map((x) => ({ n: x.p.id, group: x.group, sku: x.sku })) });
+      allPhotos().forEach((p) => p.thumb && URL.revokeObjectURL(p.thumb));
+      batchP = null;
       const sentArticles = S.articles;
       S.articles = [{ sku: "", photos: [] }];
       S.current = 0;
