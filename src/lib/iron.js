@@ -103,14 +103,35 @@ export async function ironTest(dataUrl) {
   };
 }
 
+// Chaque image produite est facturée (environ 3,4 centimes) : une même photo avec la même consigne n'est jamais
+// renvoyée deux fois à Google tant que le processus tourne (essais répétés, republication qui échoue puis reprend).
+const cache = new Map();
+const CACHE_MAX = 30;
+
+async function cacheKey(data) {
+  const bytes = new TextEncoder().encode(`${MODEL}|${PROMPT}|${data}`);
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 async function ironPhotoDetailed(dataUrl) {
+  const key = await cacheKey(String(dataUrl).split(",")[1] || "");
+  if (cache.has(key)) return { ...cache.get(key), via: `${cache.get(key).via}, déjà retouchée (cache, rien de facturé)` };
+  const r = await ironUncached(dataUrl);
+  cache.set(key, r);
+  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+  return r;
+}
+
+async function ironUncached(dataUrl) {
   const { geminiKey } = await getSettings();
   if (!geminiKey) throw new Error("Clé API Google (Gemini) manquante (Réglages)");
   const [, mime = "image/jpeg", data = ""] = String(dataUrl).match(/^data:([^;]+);base64,(.*)$/) || [];
   if (!data) throw new Error("Photo illisible");
   const aspect = nearestRatio(imageSize(dataUrl));
 
-  // L'API Interactions est l'API actuelle de Google ; generateContent reste en secours si elle refuse la requête.
+  // L'API Interactions est l'API actuelle de Google ; generateContent ne sert qu'en secours si elle refuse la requête
+  // elle-même (erreur 400 ou 404, rien de facturé). Une réponse reçue a déjà été facturée : on ne relance jamais derrière.
   const attempts = [
     ["interactions", () =>
       post("/v1beta/interactions", geminiKey, {
@@ -132,10 +153,11 @@ async function ironPhotoDetailed(dataUrl) {
       const images = all.filter((img) => img.data !== data);
       const img = images[images.length - 1];
       if (img) return { image: `data:${img.mime};base64,${img.data}`, via, count: all.length, skeleton: skeleton(json) };
-      lastError = new Error(`Google n'a pas renvoyé de photo retouchée (via ${via}) : ${skeleton(json)}`);
+      throw new Error(`Google n'a pas renvoyé de photo retouchée (photo refusée par son filtre ?) : ${skeleton(json)}`);
     } catch (e) {
       if (e.status === 401 || e.status === 403 || /API_KEY/.test(e.reason)) throw new Error(`Clé Google refusée : ${e.message}`);
       if (e.status === 429) throw new Error(`Quota Google atteint : ${e.message}`);
+      if (e.status !== 400 && e.status !== 404) throw e;
       lastError = e;
     }
   }
