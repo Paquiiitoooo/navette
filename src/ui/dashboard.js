@@ -4,6 +4,7 @@ import { messagingView, templatesView, backupsView, salesView, financeView } fro
 import { icon } from "./icons.js";
 import { activityResolver } from "../lib/activities.js";
 import { creatorView } from "./creator.js";
+import { statsView } from "./stats.js";
 import { coverPhoto } from "../lib/util.js";
 
 // Modules de la barre de navigation ; Réglages et Diagnostic sont à droite de la barre du haut.
@@ -16,6 +17,7 @@ const NAV = [
   ["templates", "Programmation", "calendarClock"],
   ["sales", "Ventes", "package"],
   ["finance", "Finances", "chartColumn"],
+  ["stats", "Analyse", "chartLine"],
   ["backups", "Sauvegardes", "archive"],
 ];
 const TOOLS = [
@@ -32,6 +34,7 @@ const VIEWS = {
   backups: backupsView,
   sales: salesView,
   finance: financeView,
+  stats: statsView,
   settings: settingsView,
   diagnostic: diagnosticView,
 };

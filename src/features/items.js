@@ -32,7 +32,22 @@ export async function syncWardrobe(uid) {
     }
     return meta;
   });
+  await recordStats(uid, items, now);
   return items;
+}
+
+// Historique pour l'onglet Analyse : un relevé par jour (le dernier de la journée) des vues et favoris de chaque annonce,
+// { "AAAA-MM-JJ": { t, i: { id: [vues, favoris] } } }, gardé 60 jours. Vinted ne donne que les totaux actuels.
+const STATS_DAYS = 60;
+export async function recordStats(uid, items, now = Date.now()) {
+  const day = new Date(now).toISOString().slice(0, 10);
+  const snap = { t: now, i: {} };
+  for (const it of items) snap.i[it.id] = [Number(it.view_count) || 0, Number(it.favourite_count) || 0];
+  await updateAcc(uid, "statsHistory", {}, (h) => {
+    h[day] = snap;
+    const keep = Object.keys(h).sort().slice(-STATS_DAYS);
+    return Object.fromEntries(keep.map((d) => [d, h[d]]));
+  });
 }
 
 export async function getItems(uid, maxAgeMs = 30 * 60 * 1000) {
