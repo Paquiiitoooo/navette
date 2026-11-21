@@ -1,21 +1,24 @@
 // Effet « repassé » sur la photo principale : les plis du tissu sont lissés par un modèle d'édition d'image de Google
-// (le moins cher qui sache retoucher une photo, environ 3,4 centimes l'image). Rien d'autre ne doit changer : même
-// vêtement, mêmes couleurs, logos, défauts et fond. En cas d'échec, la photo d'origine est gardée.
+// (environ 3,4 centimes l'image). Rien d'autre ne doit changer : même vêtement, même pose, mêmes couleurs, logos,
+// défauts et fond. En cas d'échec, la photo d'origine est gardée.
 import { getSettings, getAcc, updateAcc, log } from "./storage.js";
 
-const MODEL = "gemini-3.1-flash-lite-image";
+// Nano Banana 2.1 : même prix par image produite que Flash Lite en 1K (0,0336 $), photo envoyée à peine plus chère,
+// et il suit bien mieux une consigne fine (Flash Lite, essais de novembre 2026 : soit il rangeait le vêtement, soit il
+// ne retouchait presque rien). Flash Lite reste en secours si le premier modèle n'est pas disponible pour la clé.
+const MODELS = ["gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image"];
 const BASE = "https://generativelanguage.googleapis.com";
 
-// Retouche de surface uniquement : les plis disparaissent franchement, mais rien ne bouge (essais de novembre 2026 :
-// une consigne « comme repassé par un pro » faisait aussi remettre les manches droites, trop parfait).
+// Plis enlevés franchement, pose gardée à l'identique (essais de novembre 2026 : « repassé par un pro » remettait les
+// manches droites, « retouche de surface seulement » ne retouchait presque rien).
 const PROMPT =
-  "Retouch this photo of a second-hand garment. This is a surface retouch only, like a photo editor removing wrinkles with a healing " +
-  "brush: remove the wrinkles, creases and crumpled folds from the fabric thoroughly, so every part of the garment looks smooth, as if " +
-  "it had been steamed while lying exactly where it is. Do NOT move, straighten, reposition, resize or reshape anything: the sleeves, " +
-  "hood, collar, pockets, hem and drawstrings must stay at exactly the same place and angle, and the outline of the garment must stay " +
-  "identical, including any asymmetry or slightly messy placement. Do not tidy up or improve the layout. Keep the same framing and " +
-  "camera angle, colours, fabric texture, logos, labels, prints, seams, ribbing, buttons, zips and any real defect (stains, holes, " +
-  "pilling, fading), and the same background and lighting. Do not add or remove any object.";
+  "Retouch this product photo of a second-hand garment to remove the wrinkles. Make the fabric look completely smooth and freshly " +
+  "steamed: erase all creases, crumples and wrinkle shadows across the whole garment, body, sleeves and hood included. The result " +
+  "must look clearly smoother than the original. Keep the garment lying in exactly the same pose: the sleeves, hood, collar, pockets, " +
+  "hem and drawstrings stay where they are, at the same angle, with the same outline, even if the placement is a bit casual; do not " +
+  "straighten, rearrange or tidy it. Keep the same framing and camera angle, colours, fabric texture, logos, labels, prints, seams, " +
+  "ribbing, buttons, zips and any real defect (stains, holes, pilling, fading), and the same background and lighting. " +
+  "Do not add or remove any object.";
 
 // Rapports largeur:hauteur acceptés par le modèle : on prend le plus proche de la photo pour ne pas la recadrer.
 const RATIOS = ["1:1", "3:2", "2:3", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9"];
@@ -99,7 +102,7 @@ export async function ironTest(dataUrl) {
   const b = imageSize(r.image);
   return {
     image: r.image,
-    info: `Modèle ${MODEL}, via ${r.via}. ${r.count} image(s) dans la réponse. Envoyée ${a ? `${a.width}×${a.height}` : "?"}, reçue ${b ? `${b.width}×${b.height}` : "?"} (${Math.round((r.image.length * 3) / 4 / 1024)} Ko). Réponse : ${r.skeleton}`,
+    info: `Modèle ${r.model}, via ${r.via}. ${r.count} image(s) dans la réponse. Envoyée ${a ? `${a.width}×${a.height}` : "?"}, reçue ${b ? `${b.width}×${b.height}` : "?"} (${Math.round((r.image.length * 3) / 4 / 1024)} Ko). Réponse : ${r.skeleton}`,
   };
 }
 
@@ -109,7 +112,7 @@ const cache = new Map();
 const CACHE_MAX = 30;
 
 async function cacheKey(data) {
-  const bytes = new TextEncoder().encode(`${MODEL}|${PROMPT}|${data}`);
+  const bytes = new TextEncoder().encode(`${MODELS.join(",")}|${PROMPT}|${data}`);
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -130,29 +133,30 @@ async function ironUncached(dataUrl) {
   if (!data) throw new Error("Photo illisible");
   const aspect = nearestRatio(imageSize(dataUrl));
 
-  // L'API Interactions est l'API actuelle de Google ; generateContent ne sert qu'en secours si elle refuse la requête
-  // elle-même (erreur 400 ou 404, rien de facturé). Une réponse reçue a déjà été facturée : on ne relance jamais derrière.
-  const attempts = [
-    ["interactions", () =>
+  // Pour chaque modèle : l'API Interactions (l'API actuelle de Google), puis generateContent. On ne passe à l'essai suivant
+  // que si Google refuse la requête elle-même (erreur 400 ou 404 : modèle indisponible, rien de facturé). Une réponse
+  // reçue a déjà été facturée : on ne relance jamais derrière.
+  const attempts = MODELS.flatMap((model) => [
+    [model, "interactions", () =>
       post("/v1beta/interactions", geminiKey, {
-        model: MODEL,
+        model,
         input: [{ type: "text", text: PROMPT }, { type: "image", mime_type: mime, data }],
         response_format: { type: "image", aspect_ratio: aspect, image_size: "1K" },
       }, { "Api-Revision": "2026-05-20" })],
-    ["generateContent", () =>
-      post(`/v1beta/models/${MODEL}:generateContent`, geminiKey, {
+    [model, "generateContent", () =>
+      post(`/v1beta/models/${model}:generateContent`, geminiKey, {
         contents: [{ role: "user", parts: [{ text: PROMPT }, { inline_data: { mime_type: mime, data } }] }],
-        generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: aspect } },
+        generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: aspect, imageSize: "1K" } },
       })],
-  ];
+  ]);
   let lastError;
-  for (const [via, attempt] of attempts) {
+  for (const [model, via, attempt] of attempts) {
     try {
       const json = await attempt();
       const all = findImages(json);
       const images = all.filter((img) => img.data !== data);
       const img = images[images.length - 1];
-      if (img) return { image: `data:${img.mime};base64,${img.data}`, via, count: all.length, skeleton: skeleton(json) };
+      if (img) return { image: `data:${img.mime};base64,${img.data}`, model, via, count: all.length, skeleton: skeleton(json) };
       throw new Error(`Google n'a pas renvoyé de photo retouchée (photo refusée par son filtre ?) : ${skeleton(json)}`);
     } catch (e) {
       if (e.status === 401 || e.status === 403 || /API_KEY/.test(e.reason)) throw new Error(`Clé Google refusée : ${e.message}`);
