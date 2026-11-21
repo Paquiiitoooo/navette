@@ -6,13 +6,16 @@ import { getSettings, getAcc, updateAcc, log } from "./storage.js";
 const MODEL = "gemini-3.1-flash-lite-image";
 const BASE = "https://generativelanguage.googleapis.com";
 
-// Consigne franche sur les plis (une consigne trop prudente rend une photo quasi identique), stricte sur le reste.
+// Retouche de surface uniquement : les plis disparaissent franchement, mais rien ne bouge (essais de novembre 2026 :
+// une consigne « comme repassé par un pro » faisait aussi remettre les manches droites, trop parfait).
 const PROMPT =
-  "Edit this photo of a second-hand garment for a resale listing. The fabric is crumpled: make it look as if the garment had just been " +
-  "steamed and ironed by a professional. Remove all wrinkles, creases and crumpled folds so the fabric lies smooth and flat; the " +
-  "difference must be clearly visible. Keep the garment's natural seams, hems, ribbing and the way it is laid out or folded. " +
-  "Keep exactly the same garment, outline, framing, colours, fabric texture, logos, labels, prints, stitching, drawstrings, buttons, " +
-  "zips and any real defect (stains, holes, pilling, fading), and the same background and lighting. Do not add or remove any object.";
+  "Retouch this photo of a second-hand garment. This is a surface retouch only, like a photo editor removing wrinkles with a healing " +
+  "brush: remove the wrinkles, creases and crumpled folds from the fabric thoroughly, so every part of the garment looks smooth, as if " +
+  "it had been steamed while lying exactly where it is. Do NOT move, straighten, reposition, resize or reshape anything: the sleeves, " +
+  "hood, collar, pockets, hem and drawstrings must stay at exactly the same place and angle, and the outline of the garment must stay " +
+  "identical, including any asymmetry or slightly messy placement. Do not tidy up or improve the layout. Keep the same framing and " +
+  "camera angle, colours, fabric texture, logos, labels, prints, seams, ribbing, buttons, zips and any real defect (stains, holes, " +
+  "pilling, fading), and the same background and lighting. Do not add or remove any object.";
 
 // Rapports largeur:hauteur acceptés par le modèle : on prend le plus proche de la photo pour ne pas la recadrer.
 const RATIOS = ["1:1", "3:2", "2:3", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9"];
