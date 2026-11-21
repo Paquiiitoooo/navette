@@ -9,16 +9,18 @@ const MODELS = ["gemini-3.1-flash-lite-image", "gemini-nano-banana-2.1"];
 const BASE = "https://generativelanguage.googleapis.com";
 
 // Consigne franche : c'est la seule qui ait vraiment défroissé (novembre 2026). Les consignes qui insistaient sur
-// « ne rien bouger » rendaient une photo presque identique.
+// « ne rien bouger » rendaient une photo presque identique. Pas de référence aux photos de boutique : le modèle y ajoutait
+// une ombre portée sous le vêtement, qui semblait alors flotter au-dessus du parquet.
 const PROMPT =
   "Edit this photo of a second-hand garment for a resale listing. The fabric is crumpled: make it look as if the garment had just been " +
-  "steamed and ironed by a professional, pressed completely flat, as crisp and smooth as a brand-new garment in a shop's flat-lay " +
-  "product photo. Remove absolutely every wrinkle, crease, crumple, ripple and pucker, including the smallest ones, the fine creases " +
+  "steamed and ironed by a professional, pressed completely flat, crisp and smooth. Remove absolutely every wrinkle, crease, crumple, ripple and pucker, including the smallest ones, the fine creases " +
   "around the pocket, the hood and the cuffs, and every wrinkle shadow and highlight, on the body, the sleeves, the hood and the pocket. " +
   "The fabric surface must be even and uniform, with no visible wrinkle left anywhere; the difference must be dramatic. " +
   "Keep the garment's natural seams, hems, ribbing and roughly where the sleeves lie. Keep exactly the same " +
   "garment, framing, colours, fabric texture, logos, labels, prints, stitching, drawstrings, buttons, zips and any real defect (stains, " +
-  "holes, pilling, fading), and the same background and lighting. Do not add or remove any object.";
+  "holes, pilling, fading), and the same background and lighting. The garment lies flat directly on the floor: do not add any drop " +
+  "shadow, outline glow or halo around or under it, and do not make it look lifted or floating; keep only the faint natural contact " +
+  "shadows of the original photo. Do not add or remove any object.";
 
 // Rapports largeur:hauteur acceptés par le modèle : on prend le plus proche de la photo pour ne pas la recadrer.
 const RATIOS = ["1:1", "3:2", "2:3", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9"];
