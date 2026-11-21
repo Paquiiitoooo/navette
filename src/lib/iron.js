@@ -8,19 +8,26 @@ import { getSettings, getAcc, updateAcc, log } from "./storage.js";
 const MODELS = ["gemini-3.1-flash-lite-image", "gemini-nano-banana-2.1"];
 const BASE = "https://generativelanguage.googleapis.com";
 
-// Consigne franche : c'est la seule qui ait vraiment défroissé (novembre 2026). Les consignes qui insistaient sur
-// « ne rien bouger » rendaient une photo presque identique. Pas de référence aux photos de boutique : le modèle y ajoutait
-// une ombre portée sous le vêtement, qui semblait alors flotter au-dessus du parquet.
+// Réglage trouvé par essais (novembre 2026) :
+// - « ne rien bouger » seul : photo presque identique ; « repassé par un pro » seul : manches remises droites ;
+// - « surface parfaitement uniforme, écart spectaculaire » : tissu réinventé, pose de mannequin, logo baveux, ça se voit ;
+// - « photo de boutique » : ombre portée ajoutée, le vêtement semble flotter.
+// D'où une consigne franche sur les plis, mais qui exige un rendu de vraie photo : matière, pose et logos d'origine.
 const PROMPT =
   "Edit this photo of a second-hand garment for a resale listing. The fabric is crumpled: make it look as if the garment had just been " +
-  "steamed and ironed by a professional, pressed completely flat, crisp and smooth. Remove absolutely every wrinkle, crease, crumple, ripple and pucker, including the smallest ones, the fine creases " +
-  "around the pocket, the hood and the cuffs, and every wrinkle shadow and highlight, on the body, the sleeves, the hood and the pocket. " +
-  "The fabric surface must be even and uniform, with no visible wrinkle left anywhere; the difference must be dramatic. " +
-  "Keep the garment's natural seams, hems, ribbing and roughly where the sleeves lie. Keep exactly the same " +
-  "garment, framing, colours, fabric texture, logos, labels, prints, stitching, drawstrings, buttons, zips and any real defect (stains, " +
-  "holes, pilling, fading), and the same background and lighting. The garment lies flat directly on the floor: do not add any drop " +
-  "shadow, outline glow or halo around or under it, and do not make it look lifted or floating; keep only the faint natural contact " +
-  "shadows of the original photo. Do not add or remove any object.";
+  "steamed, so the wrinkles, creases and crumpled folds are gone, on the body, the sleeves, the hood and around the pocket. " +
+  "The result must still look like a real, untouched smartphone photo, not like an AI image: keep the real fabric texture and grain " +
+  "exactly as it is (knit, fleece pile, cotton, denim), keep a little natural relief where the fabric drapes, and do not invent any " +
+  "pattern or texture. Keep the garment exactly where and how it lies, with the same slightly casual placement, outline and sleeve " +
+  "positions: do not straighten it, make it symmetrical or tidy it. Logos, embroideries, labels and text must stay sharp and " +
+  "identical, not redrawn. Keep the same framing, colours, seams, ribbing, buttons, zips and any real defect (stains, holes, pilling, " +
+  "fading), and the same floor, background and lighting. The garment lies flat directly on the floor: do not add any drop shadow, " +
+  "outline glow or halo, and do not make it look lifted or floating. Do not add or remove any object.";
+
+// Matières à poils ou bouclées : elles ne se froissent presque pas et l'IA réinvente leur relief (essai sur une polaire
+// Fila, novembre 2026). Leur photo n'est jamais retouchée.
+const NO_IRON = /(polaire|fleece|sherpa|teddy|moumoute|peluche|fourrure|fausse fourrure|bouclette|bouclé|mouton)/i;
+export const ironable = (title = "") => !NO_IRON.test(title);
 
 // Rapports largeur:hauteur acceptés par le modèle : on prend le plus proche de la photo pour ne pas la recadrer.
 const RATIOS = ["1:1", "3:2", "2:3", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9"];
@@ -176,7 +183,7 @@ async function ironUncached(dataUrl) {
  */
 export async function ironMain(uid, photos, title = "") {
   const { ironMain: on, geminiKey } = await getSettings();
-  if (!on || !geminiKey || !photos?.length) return { photos, ironed: false };
+  if (!on || !geminiKey || !photos?.length || !ironable(title)) return { photos, ironed: false };
   try {
     const first = await ironPhoto(photos[0]);
     return { photos: [first, ...photos.slice(1)], ironed: true };
