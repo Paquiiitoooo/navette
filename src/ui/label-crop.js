@@ -19,7 +19,7 @@ const MARGIN = 6; // marge autour du cadre détecté, en points
 export function findFrame(img, W, H) {
   const dark = (x, y) => {
     const i = (y * W + x) * 4;
-    return img[i + 3] > 100 && img[i] * 0.3 + img[i + 1] * 0.59 + img[i + 2] * 0.11 < 140;
+    return img[i + 3] > 100 && img[i] * 0.3 + img[i + 1] * 0.59 + img[i + 2] * 0.11 < 200; // traits gris clairs compris (cadre InPost)
   };
   // Traits horizontaux : plus longue suite de pixels sombres de chaque ligne.
   const hLines = [];
