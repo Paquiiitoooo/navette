@@ -823,6 +823,13 @@ async function settingsView(root, s) {
       <div class="form-row stack"><label class="label" for="styleSamples">Annonces modèles<span class="help">Collez des descriptions qui vendent (les vôtres ou d'autres), séparées par une ligne « --- ». Prioritaires sur les profils. Une première ligne « Titre : … » est facultative.</span></label>
         <textarea id="styleSamples" rows="6" placeholder="Titre : Pull Ralph Lauren col rond bleu marine taille M&#10;Pull Ralph Lauren en maille de coton, le basique preppy par excellence.&#10;📏 Taille : M, taille normalement&#10;…&#10;---&#10;(annonce suivante)"></textarea></div>
       <div class="form-row"><span class="label">Vérifier la clé</span><div><button class="btn" id="testai">Tester la clé</button></div></div>
+      <div class="form-row"><label class="label" for="geminiKey">Clé API Google (retouche des photos)<span class="help">Pour l'effet repassé. À créer sur aistudio.google.com, rubrique « Get API key », avec la facturation activée (pas d'offre gratuite pour les images). Environ 3,4 centimes par photo retouchée.</span></label>
+        <input id="geminiKey" type="password" placeholder="AIza…" autocomplete="off"/></div>
+      <div class="form-row"><label class="label" for="ironMain">Effet repassé sur la photo principale<span class="help">À la création et à la republication, les plis de la photo principale sont lissés. Les autres photos restent telles quelles, les défauts réels restent visibles. Une annonce déjà retouchée n'est pas retouchée une deuxième fois.</span></label>
+        <label class="row" style="gap:8px"><input id="ironMain" type="checkbox"/> Activé</label></div>
+      <div class="form-row stack"><span class="label">Essayer la retouche<span class="help">Choisissez une photo froissée : Navette montre l'avant et l'après, rien n'est publié.</span></span>
+        <div><button class="btn" id="irontest" type="button">Essayer sur une photo</button><input id="ironfile" type="file" accept="image/*" hidden/></div>
+        <div id="ironresult" class="row" style="gap:12px;flex-wrap:wrap"></div></div>
       <div class="form-row stack"><label class="label" for="listingFooter">Fin des descriptions rédigées par l'IA<span class="help">Ajoutée telle quelle à la fin de chaque annonce, par exemple vos conditions d'envoi. Laissez vide pour ne rien ajouter.</span></label>
         <textarea id="listingFooter" placeholder="Envoi soigné sous 48 h. Pensez au lot pour économiser les frais de port."></textarea></div>
     </div></section>
@@ -842,6 +849,8 @@ async function settingsView(root, s) {
 
   for (const k of ["domain", "currency", "delayMin", "delayMax", "anthropicKey", "anthropicWorkspace", "aiModel", "descStyle", "styleProfiles", "styleSamples", "listingFooter", "cloudUrl", "cloudToken"]) $(`#${k}`).value = settings[k] ?? "";
   $$("[data-seller]", root).forEach((el) => (el.value = settings.seller[el.dataset.seller] || ""));
+  $("#geminiKey").value = settings.geminiKey || "";
+  $("#ironMain").checked = !!settings.ironMain;
   bindPending(root);
 
   const read = () => ({
@@ -852,6 +861,8 @@ async function settingsView(root, s) {
     delayMax: Math.max(Number($("#delayMax").value) || 12, Number($("#delayMin").value) || 4),
     anthropicKey: $("#anthropicKey").value.trim(),
     anthropicWorkspace: $("#anthropicWorkspace").value.trim(),
+    geminiKey: $("#geminiKey").value.trim(),
+    ironMain: $("#ironMain").checked,
     aiModel: $("#aiModel").value,
     listingFooter: $("#listingFooter").value,
     descStyle: $("#descStyle").value || "structured",
@@ -876,6 +887,29 @@ async function settingsView(root, s) {
     el.value = [have, ...add].filter(Boolean).join("\n");
     el.dispatchEvent(new Event("input", { bubbles: true }));
     toast("Profils ajoutés : pensez à enregistrer. Navette en utilise 5 au plus.");
+  };
+  // Essai de l'effet repassé : la photo est réduite à 1600 px puis retouchée, l'avant et l'après s'affichent côte à côte.
+  $("#irontest").onclick = () => $("#ironfile").click();
+  $("#ironfile").onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * scale);
+    c.height = Math.round(bmp.height * scale);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+    const before = c.toDataURL("image/jpeg", 0.88);
+    const box = $("#ironresult");
+    const fig = (src, label) => `<figure style="margin:0;width:min(260px,45%)"><img src="${src}" alt="${label}" style="width:100%;border-radius:8px;display:block"/><figcaption class="muted small" style="margin-top:4px">${label}</figcaption></figure>`;
+    box.innerHTML = fig(before, "Avant") + `<p class="muted small">Retouche en cours (10 à 30 secondes)…</p>`;
+    const after = await busy($("#irontest"), async () => {
+      await bg("saveSettings", read());
+      return bg("ironTest", before);
+    }, "Retouche terminée.");
+    box.innerHTML = fig(before, "Avant") + (after ? fig(after, "Après") : `<p class="muted small">La retouche n'a pas abouti.</p>`);
   };
   $("#testai").onclick = (e) =>
     busy(e.target, async () => {

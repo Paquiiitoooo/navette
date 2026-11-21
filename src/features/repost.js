@@ -5,6 +5,7 @@ import { getAcc, setAcc, getConfig, log } from "../lib/storage.js";
 import { getItems, isActive, postedAt, remapItemId, setMeta, syncWardrobe } from "./items.js";
 import { saveBackup } from "./backup.js";
 import { rewriteListing, foldedPhoto } from "../lib/ai.js";
+import { ironMain, isIroned, markIroned } from "../lib/iron.js";
 import { styleExamples } from "./creator.js";
 
 // Photo principale selon le vêtement : hauts (pas les blousons, doudounes, manteaux) → la photo pliée, bien à plat ;
@@ -71,7 +72,15 @@ export async function repostItem(uid, itemId, { price, rewrite } = {}) {
   for (const url of photoUrls(details)) photos.push(await toDataUrl(url));
   if (!photos.length) throw new Error("Annonce sans photo, republication impossible");
   const original = photos;
-  if (cfg.foldedFirst !== false) photos = await foldedFirst(uid, details, photos);
+  // Photo principale déjà retouchée lors d'une publication précédente : ordre et retouche gardés tels quels.
+  const alreadyIroned = await isIroned(uid, itemId);
+  let ironed = false;
+  let folded = false;
+  if (!alreadyIroned) {
+    if (cfg.foldedFirst !== false) photos = await foldedFirst(uid, details, photos);
+    folded = photos !== original;
+    ({ photos, ironed } = await ironMain(uid, photos, details.title));
+  }
 
   // Sauvegarde avant toute modification : si la création échoue, rien n'est perdu.
   await saveBackup(uid, itemId, details);
@@ -80,7 +89,9 @@ export async function repostItem(uid, itemId, { price, rewrite } = {}) {
   const src = rewrite ? await rewritten(uid, details) : details;
   const created = await call(uid, "createItem", src, photos, price);
   created.rewritten = src !== details;
-  created.folded = photos !== original;
+  created.folded = folded;
+  created.ironed = ironed;
+  if (ironed || alreadyIroned) await markIroned(uid, created.id, itemId);
   await setAcc(uid, "lastListingAt", Date.now());
   await call(uid, "deleteItem", itemId);
   await remapItemId(uid, itemId, created.id);
@@ -205,7 +216,7 @@ export async function runQueue(uid) {
   await setAcc(uid, QUEUE, rest); // retirée d'abord : une annonce en échec ne bloque pas la file
   try {
     const created = await repostItem(uid, entry.id);
-    const extras = [created.rewritten && "réécrite", created.folded && "photo pliée en premier"].filter(Boolean).join(", ");
+    const extras = [created.rewritten && "réécrite", created.folded && "photo pliée en premier", created.ironed && "photo principale repassée"].filter(Boolean).join(", ");
     await log(uid, "Republication", `« ${entry.title} » republiée${extras ? ` (${extras})` : ""}, nouvel id ${created.id}`);
     await setAcc(uid, QSTATE, { nextAt: Date.now() + nextDelay(cfg.queueMinutes) });
     await syncWardrobe(uid);

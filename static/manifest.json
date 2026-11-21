@@ -30,7 +30,8 @@
     "https://*.vinted.co.uk/*",
     "https://*.vinted.com/*",
     "https://*.vinted.net/*",
-    "https://api.anthropic.com/*"
+    "https://api.anthropic.com/*",
+    "https://generativelanguage.googleapis.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*",

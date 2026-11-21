@@ -5,6 +5,7 @@ import { get, set, getSettings, log, reportError, exportAccount, importAccount, 
 import * as session from "./lib/session.js";
 import { cloudFetch, cloudOp, cloudConfigured } from "./lib/cloud.js";
 import { testKey, draftListing as writeListing, groupPhotos, draftFullListing, orientPhotos, priceListing } from "./lib/ai.js";
+import { ironPhoto } from "./lib/iron.js";
 import { tickAccount } from "./core/scheduler.js";
 import { accountOps, ACCOUNT_OPS } from "./core/ops.js";
 
@@ -284,6 +285,7 @@ ${listingFooter.trim()}`;
   async testAiKey() {
     return testKey();
   },
+  ironTest: (dataUrl) => ironPhoto(dataUrl),
   async reportError(source, message, stack) {
     return reportError(source, { message, stack });
   },

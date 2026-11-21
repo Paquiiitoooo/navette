@@ -44,6 +44,8 @@ export const DEFAULT_SETTINGS = {
   currency: "EUR",
   anthropicKey: "",
   anthropicWorkspace: "",
+  geminiKey: "", // clé Google pour la retouche des photos (effet repassé)
+  ironMain: false, // photo principale retouchée : plis lissés
   cloudUrl: "",
   cloudToken: "",
   aiModel: "claude-opus-5-5",

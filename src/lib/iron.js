@@ -1,0 +1,145 @@
+// Effet « repassé » sur la photo principale : les plis du tissu sont lissés par un modèle d'édition d'image de Google
+// (le moins cher qui sache retoucher une photo, environ 3,4 centimes l'image). Rien d'autre ne doit changer : même
+// vêtement, mêmes couleurs, logos, défauts et fond. En cas d'échec, la photo d'origine est gardée.
+import { getSettings, getAcc, updateAcc, log } from "./storage.js";
+
+const MODEL = "gemini-3.1-flash-lite-image";
+const BASE = "https://generativelanguage.googleapis.com";
+
+const PROMPT =
+  "Edit this photo of a second-hand garment for a resale listing. Remove only the creases and wrinkles of the fabric so it looks " +
+  "freshly ironed and neat, while staying natural and realistic. Do not change anything else: keep exactly the same garment, " +
+  "shape, folding, framing, colours, fabric texture, logos, labels, prints, stitching, buttons and zips, any real defect " +
+  "(stains, holes, pilling, fading) and the same background and lighting. Do not add or remove any object.";
+
+// Rapports largeur:hauteur acceptés par le modèle : on prend le plus proche de la photo pour ne pas la recadrer.
+const RATIOS = ["1:1", "3:2", "2:3", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9"];
+
+/** Dimensions d'une image JPEG, PNG ou WebP en data URL, lues dans son en-tête (marche aussi côté serveur). */
+export function imageSize(dataUrl) {
+  const b64 = String(dataUrl).split(",")[1] || "";
+  const bin = atob(b64.slice(0, 200000));
+  const at = (i) => bin.charCodeAt(i);
+  const u16 = (i) => (at(i) << 8) | at(i + 1);
+  if (bin.startsWith("\x89PNG")) return { width: (u16(16) << 16) | u16(18), height: (u16(20) << 16) | u16(22) };
+  if (bin.startsWith("RIFF") && bin.slice(8, 12) === "WEBP") {
+    const kind = bin.slice(12, 16);
+    if (kind === "VP8X") return { width: 1 + (at(24) | (at(25) << 8) | (at(26) << 16)), height: 1 + (at(27) | (at(28) << 8) | (at(29) << 16)) };
+    if (kind === "VP8 ") return { width: (at(26) | (at(27) << 8)) & 0x3fff, height: (at(28) | (at(29) << 8)) & 0x3fff };
+    if (kind === "VP8L") {
+      const b = at(21) | (at(22) << 8) | (at(23) << 16) | (at(24) << 24);
+      return { width: 1 + (b & 0x3fff), height: 1 + ((b >> 14) & 0x3fff) };
+    }
+  }
+  if (at(0) === 0xff && at(1) === 0xd8) {
+    for (let i = 2; i < bin.length - 9; ) {
+      if (at(i) !== 0xff) { i++; continue; }
+      const m = at(i + 1);
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { width: u16(i + 7), height: u16(i + 5) };
+      i += 2 + u16(i + 2);
+    }
+  }
+  return null;
+}
+
+const ratioOf = (s) => { const [w, h] = s.split(":").map(Number); return w / h; };
+
+function nearestRatio(size) {
+  if (!size?.width || !size?.height) return "3:4";
+  const gap = (s) => Math.abs(Math.log(ratioOf(s) / (size.width / size.height)));
+  return RATIOS.reduce((best, s) => (gap(s) < gap(best) ? s : best));
+}
+
+// Cherche l'image renvoyée, quelle que soit la forme de la réponse (API Interactions ou generateContent).
+function findImage(node) {
+  if (!node || typeof node !== "object") return null;
+  if (node.type === "image" && typeof node.data === "string" && node.data.length > 100) return { data: node.data, mime: node.mime_type || node.mimeType || "image/png" };
+  const inline = node.inlineData || node.inline_data;
+  if (inline?.data && /^image\//.test(inline.mimeType || inline.mime_type || "image/")) return { data: inline.data, mime: inline.mimeType || inline.mime_type || "image/png" };
+  for (const v of Array.isArray(node) ? node : Object.values(node)) {
+    const found = findImage(v);
+    if (found) return found;
+  }
+  return null;
+}
+
+async function post(path, key, body, extraHeaders = {}) {
+  const res = await fetch(BASE + path, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-goog-api-key": key, ...extraHeaders },
+    body: JSON.stringify(body),
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok) {
+    const msg = json?.error?.message || `Google a répondu ${res.status}`;
+    const reason = (json?.error?.details || []).find((d) => d.reason)?.reason || "";
+    throw Object.assign(new Error(msg), { status: res.status, reason });
+  }
+  return json;
+}
+
+/**
+ * Lisse les plis d'une photo.
+ * @param {string} dataUrl photo d'origine (data URL)
+ * @returns {Promise<string>} photo retouchée (data URL)
+ */
+export async function ironPhoto(dataUrl) {
+  const { geminiKey } = await getSettings();
+  if (!geminiKey) throw new Error("Clé API Google (Gemini) manquante (Réglages)");
+  const [, mime = "image/jpeg", data = ""] = String(dataUrl).match(/^data:([^;]+);base64,(.*)$/) || [];
+  if (!data) throw new Error("Photo illisible");
+  const aspect = nearestRatio(imageSize(dataUrl));
+
+  // L'API Interactions est l'API actuelle de Google ; generateContent reste en secours si elle refuse la requête.
+  const attempts = [
+    () =>
+      post("/v1beta/interactions", geminiKey, {
+        model: MODEL,
+        input: [{ type: "text", text: PROMPT }, { type: "image", mime_type: mime, data }],
+        response_format: { type: "image", aspect_ratio: aspect, image_size: "1K" },
+      }, { "Api-Revision": "2026-05-20" }),
+    () =>
+      post(`/v1beta/models/${MODEL}:generateContent`, geminiKey, {
+        contents: [{ role: "user", parts: [{ text: PROMPT }, { inline_data: { mime_type: mime, data } }] }],
+        generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: aspect } },
+      }),
+  ];
+  let lastError;
+  for (const attempt of attempts) {
+    try {
+      const img = findImage(await attempt());
+      if (img) return `data:${img.mime};base64,${img.data}`;
+      lastError = new Error("Google n'a pas renvoyé d'image (photo refusée par le filtre ?)");
+    } catch (e) {
+      if (e.status === 401 || e.status === 403 || /API_KEY/.test(e.reason)) throw new Error(`Clé Google refusée : ${e.message}`);
+      if (e.status === 429) throw new Error(`Quota Google atteint : ${e.message}`);
+      lastError = e;
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * Retouche la photo principale d'une annonce si l'option est active. Ne lève jamais : en cas d'échec, l'ordre et les
+ * photos d'origine sont gardés et l'erreur est notée dans l'activité.
+ */
+export async function ironMain(uid, photos, title = "") {
+  const { ironMain: on, geminiKey } = await getSettings();
+  if (!on || !geminiKey || !photos?.length) return { photos, ironed: false };
+  try {
+    const first = await ironPhoto(photos[0]);
+    return { photos: [first, ...photos.slice(1)], ironed: true };
+  } catch (e) {
+    await log(uid, "Retouche", `Photo principale de « ${title} » gardée telle quelle : ${e.message}`, "warn");
+    return { photos, ironed: false };
+  }
+}
+
+// Annonces dont la photo principale est déjà retouchée : à la republication, on ne la retouche pas une deuxième fois.
+export const isIroned = async (uid, itemId) => !!(await getAcc(uid, "ironedItems", {}))[String(itemId)];
+export const markIroned = (uid, itemId, previousId) =>
+  updateAcc(uid, "ironedItems", {}, (m) => {
+    const next = { ...m, [String(itemId)]: Date.now() };
+    if (previousId) delete next[String(previousId)];
+    return next;
+  });
