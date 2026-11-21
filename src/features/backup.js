@@ -3,6 +3,7 @@ import { call, toDataUrl, photoUrls } from "../lib/vinted.js";
 import { getAcc, updateAcc, log } from "../lib/storage.js";
 import { sleep } from "../lib/util.js";
 import { getItems, setMeta } from "./items.js";
+import { isIroned, markIroned } from "../lib/iron.js";
 
 export async function saveBackup(uid, itemId, details, { withPhotoData = false } = {}) {
   const photos = photoUrls(details);
@@ -54,6 +55,8 @@ export async function restore(uid, itemId, overrides = {}) {
   const details = { ...b.details, ...overrides };
   const created = await call(uid, "createItem", details, photos, overrides.price);
   await setMeta(uid, created.id, { postedAt: Date.now(), restoredFrom: itemId });
+  // La photo principale retouchée (effet repassé) est reprise telle quelle : la nouvelle annonce ne sera pas retouchée à nouveau.
+  if (await isIroned(uid, itemId)) await markIroned(uid, created.id);
   await saveBackup(uid, created.id, { ...details, photos: b.details.photos });
   await updateAcc(uid, "backups", {}, (all) => {
     all[created.id].photoData = b.photoData;
