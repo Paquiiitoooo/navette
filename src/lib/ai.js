@@ -424,7 +424,8 @@ const FULL_SCHEMA = {
     to_check: { type: "array", items: { type: "string" } },
     folded_photo: {
       type: "integer",
-      description: "Pull, sweat, gilet, polo ou t-shirt : numéro de la photo où le vêtement est montré plié. 0 s'il n'y en a pas ou pour tout autre article",
+      description:
+        "Haut (pull, sweat, gilet, polo, t-shirt, chemise, veste, mais pas blouson, doudoune ni manteau) : numéro de la photo où il est montré plié, bien à plat. Jean ou pantalon : numéro de la photo où il est à plat en longueur avec une jambe repliée vers le haut. 0 s'il n'y en a pas ou pour tout autre article",
     },
     search_query: {
       type: "string",
@@ -598,13 +599,17 @@ const FOLDED_SCHEMA = {
  * @param {{ thumbs: { media_type: string, data: string }[] }} req
  * @returns {Promise<number>} indice de la photo (à partir de 0), -1 si aucune
  */
-export async function foldedPhoto({ thumbs }) {
+export async function foldedPhoto({ thumbs, kind = "top" }) {
   const anthropic = await getClient();
   const content = thumbs.slice(0, 8).flatMap((img, i) => [
     { type: "text", text: `Photo ${i + 1}` },
     { type: "image", source: { type: "base64", media_type: img.media_type, data: img.data } },
   ]);
-  content.push({ type: "text", text: "Photos d'un vêtement d'occasion. Sur laquelle est-il montré plié (posé à plat, replié sur lui-même) ? Réponds 0 si aucune." });
+  const ask =
+    kind === "bottom"
+      ? "Photos d'un jean ou d'un pantalon d'occasion. Sur laquelle est-il posé à plat en entier, dans sa longueur, avec une jambe repliée vers le haut ? À défaut, celle où il est posé à plat en entier, bien net. Réponds 0 si aucune."
+      : "Photos d'un haut d'occasion (pull, t-shirt, veste…). Sur laquelle est-il montré plié, posé bien à plat et net, comme repassé ? Réponds 0 si aucune.";
+  content.push({ type: "text", text: ask });
   const response = await anthropic.beta.messages.create({
     model: "claude-haiku-5-5",
     max_tokens: 1000,

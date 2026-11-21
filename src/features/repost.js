@@ -7,11 +7,22 @@ import { saveBackup } from "./backup.js";
 import { rewriteListing, foldedPhoto } from "../lib/ai.js";
 import { styleExamples } from "./creator.js";
 
-// Vêtements qu'on photographie pliés : la photo pliée passe en premier.
-const FOLDABLE = /(pull|pullover|sweat|sweatshirt|hoodie|t-?shirt|tee-?shirt|tee|gilet|cardigan|polo|col roul[ée]|maille|tricot|jumper|crewneck)/i;
+// Photo principale selon le vêtement : hauts (pas les blousons, doudounes, manteaux) → la photo pliée, bien à plat ;
+// jeans et pantalons → la photo à plat en longueur, une jambe repliée vers le haut.
+const TOP = /(pull|pullover|sweat|sweatshirt|hoodie|t-?shirt|tee-?shirt|\btee\b|gilet|cardigan|polo|col roul[ée]|maille|tricot|jumper|crewneck|chemise|surchemise|veste)/i;
+const OUTERWEAR = /(blouson|doudoune|parka|manteau|bomber|coupe-?vent|anorak|puffer|trench|caban)/i;
+const BOTTOM = /(\bjeans?\b|denim|pantalon|chino|cargo|jogging|jogger)/i;
+
+export function photoKind(title = "") {
+  if (OUTERWEAR.test(title)) return null;
+  if (TOP.test(title)) return "top";
+  if (BOTTOM.test(title)) return "bottom";
+  return null;
+}
 
 async function foldedFirst(uid, details, photos) {
-  if (photos.length < 2 || !FOLDABLE.test(details.title || "")) return photos;
+  const kind = photoKind(details.title || "");
+  if (photos.length < 2 || !kind) return photos;
   try {
     // Miniatures de Vinted (310 px) : quelques centaines de tokens pour toute l'annonce.
     const thumbs = [];
@@ -21,7 +32,7 @@ async function foldedFirst(uid, details, photos) {
       thumbs.push({ media_type: /png|webp|gif/.test(media_type) ? media_type : "image/jpeg", data: data || "" });
     }
     if (thumbs.some((t) => !t.data) || thumbs.length !== Math.min(8, photos.length)) return photos;
-    const i = await foldedPhoto({ thumbs });
+    const i = await foldedPhoto({ thumbs, kind });
     return i > 0 ? [photos[i], ...photos.filter((_, k) => k !== i)] : photos;
   } catch {
     return photos; // sans clé API ou en cas d'erreur, l'ordre ne change pas

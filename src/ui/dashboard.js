@@ -637,7 +637,7 @@ async function automationsView(root, s) {
       num("repost.perRun", "Annonces par passage", "", "annonces") +
       num("repost.runEveryMinutes", "Un passage toutes les", "", "minutes") +
       num("repost.queueMinutes", "Délai entre deux republications", "En moyenne, varié au hasard. Vaut aussi pour les annonces cochées puis « Republier ».", "minutes", 'min="5"') +
-      sw("repost.foldedFirst", "Photo pliée en premier", "Pull, sweat, gilet, t-shirt : la photo où le vêtement est plié devient la photo principale à la republication (petite analyse des miniatures par l'IA, très peu de tokens).") +
+      sw("repost.foldedFirst", "Photo pliée en premier", "Hauts (pull, t-shirt, veste… pas les blousons ni manteaux) : la photo pliée passe en premier. Jeans et pantalons : la photo à plat avec une jambe repliée. À la republication (petite analyse des miniatures par l'IA, très peu de tokens).") +
       sw("repost.rewrite", "Réécrire l'annonce avec l'IA", "Nouveau titre et nouvelle description à chaque republication, avec les mêmes informations (taille, état, défauts), dans le style de vos profils modèles. S'applique aussi au bouton « Republier ». Sans clé API, l'annonce est republiée telle quelle."))}
 
     ${robot("favourites", "Messages aux favoris", "Écrit aux membres qui ajoutent un article en favori, avec une offre si vous le souhaitez.",
