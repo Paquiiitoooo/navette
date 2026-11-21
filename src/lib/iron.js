@@ -3,22 +3,20 @@
 // défauts et fond. En cas d'échec, la photo d'origine est gardée.
 import { getSettings, getAcc, updateAcc, log } from "./storage.js";
 
-// Nano Banana 2.1 : même prix par image produite que Flash Lite en 1K (0,0336 $), photo envoyée à peine plus chère,
-// et il suit bien mieux une consigne fine (Flash Lite, essais de novembre 2026 : soit il rangeait le vêtement, soit il
-// ne retouchait presque rien). Flash Lite reste en secours si le premier modèle n'est pas disponible pour la clé.
-const MODELS = ["gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image"];
+// Flash Lite : c'est lui qui a donné le premier bon résultat (novembre 2026). Nano Banana 2.1 en secours si Flash Lite
+// n'est pas disponible pour la clé.
+const MODELS = ["gemini-3.1-flash-lite-image", "gemini-nano-banana-2.1"];
 const BASE = "https://generativelanguage.googleapis.com";
 
-// Plis enlevés franchement, pose gardée à l'identique (essais de novembre 2026 : « repassé par un pro » remettait les
-// manches droites, « retouche de surface seulement » ne retouchait presque rien).
+// Consigne franche : c'est la seule qui ait vraiment défroissé (novembre 2026). Les consignes qui insistaient sur
+// « ne rien bouger » rendaient une photo presque identique.
 const PROMPT =
-  "Retouch this product photo of a second-hand garment to remove the wrinkles. Make the fabric look completely smooth and freshly " +
-  "steamed: erase all creases, crumples and wrinkle shadows across the whole garment, body, sleeves and hood included. The result " +
-  "must look clearly smoother than the original. Keep the garment lying in exactly the same pose: the sleeves, hood, collar, pockets, " +
-  "hem and drawstrings stay where they are, at the same angle, with the same outline, even if the placement is a bit casual; do not " +
-  "straighten, rearrange or tidy it. Keep the same framing and camera angle, colours, fabric texture, logos, labels, prints, seams, " +
-  "ribbing, buttons, zips and any real defect (stains, holes, pilling, fading), and the same background and lighting. " +
-  "Do not add or remove any object.";
+  "Edit this photo of a second-hand garment for a resale listing. The fabric is crumpled: make it look as if the garment had just been " +
+  "steamed and ironed by a professional, pressed completely flat. Remove every wrinkle, crease, crumple and pucker, including the small " +
+  "ones and the wrinkle shadows, on the body, the sleeves, the hood and the pocket, so the fabric lies perfectly smooth; the difference " +
+  "must be strongly visible. Keep the garment's natural seams, hems, ribbing and roughly where the sleeves lie. Keep exactly the same " +
+  "garment, framing, colours, fabric texture, logos, labels, prints, stitching, drawstrings, buttons, zips and any real defect (stains, " +
+  "holes, pilling, fading), and the same background and lighting. Do not add or remove any object.";
 
 // Rapports largeur:hauteur acceptés par le modèle : on prend le plus proche de la photo pour ne pas la recadrer.
 const RATIOS = ["1:1", "3:2", "2:3", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9"];
