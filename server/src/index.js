@@ -14,7 +14,7 @@ import * as depot from "./depot.js";
 import { DEPOT_PAGE } from "./depot-page.js";
 import { WEB_ASSETS } from "../.gen/web-assets.js";
 import { draftListing, draftFullListing, groupPhotos, orientPhotos, priceListing, testKey } from "../../src/lib/ai.js";
-import { ironPhoto } from "../../src/lib/iron.js";
+import { ironTest } from "../../src/lib/iron.js";
 import { getSettings } from "../../src/lib/storage.js";
 
 const PORT = Number(process.env.PORT || 8787);
@@ -154,7 +154,7 @@ const routes = [
 
   // IA pour la version web : mêmes fonctions que l'extension, avec la clé des réglages du serveur.
   ["POST", /^\/ai\/(\w+)$/, async ([op], body) => {
-    const AI = { draftListing: withFooter, draftFullListing, groupPhotos, orientPhotos, priceListing, testKey, ironTest: ironPhoto };
+    const AI = { draftListing: withFooter, draftFullListing, groupPhotos, orientPhotos, priceListing, testKey, ironTest };
     if (!AI[op]) throw Object.assign(new Error(`Opération inconnue : ${op}`), { httpStatus: 404 });
     return AI[op](...(body.args || []));
   }],

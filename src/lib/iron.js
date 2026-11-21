@@ -78,12 +78,29 @@ async function post(path, key, body, extraHeaders = {}) {
   return json;
 }
 
-/**
- * Lisse les plis d'une photo.
- * @param {string} dataUrl photo d'origine (data URL)
- * @returns {Promise<string>} photo retouchée (data URL)
- */
+// Squelette lisible d'une réponse : les longues chaînes (images en base64) sont remplacées par leur taille.
+function skeleton(json) {
+  const s = JSON.stringify(json, (k, v) => (typeof v === "string" && v.length > 120 ? `<${v.length} car.>` : v));
+  return s.length > 1500 ? `${s.slice(0, 1500)}…` : s;
+}
+
+/** Lisse les plis d'une photo : renvoie la photo retouchée (data URL). */
 export async function ironPhoto(dataUrl) {
+  return (await ironPhotoDetailed(dataUrl)).image;
+}
+
+/** Essai depuis les réglages : la photo retouchée et de quoi comprendre ce que Google a renvoyé. */
+export async function ironTest(dataUrl) {
+  const r = await ironPhotoDetailed(dataUrl);
+  const a = imageSize(dataUrl);
+  const b = imageSize(r.image);
+  return {
+    image: r.image,
+    info: `Modèle ${MODEL}, via ${r.via}. ${r.count} image(s) dans la réponse. Envoyée ${a ? `${a.width}×${a.height}` : "?"}, reçue ${b ? `${b.width}×${b.height}` : "?"} (${Math.round((r.image.length * 3) / 4 / 1024)} Ko). Réponse : ${r.skeleton}`,
+  };
+}
+
+async function ironPhotoDetailed(dataUrl) {
   const { geminiKey } = await getSettings();
   if (!geminiKey) throw new Error("Clé API Google (Gemini) manquante (Réglages)");
   const [, mime = "image/jpeg", data = ""] = String(dataUrl).match(/^data:([^;]+);base64,(.*)$/) || [];
@@ -92,25 +109,27 @@ export async function ironPhoto(dataUrl) {
 
   // L'API Interactions est l'API actuelle de Google ; generateContent reste en secours si elle refuse la requête.
   const attempts = [
-    () =>
+    ["interactions", () =>
       post("/v1beta/interactions", geminiKey, {
         model: MODEL,
         input: [{ type: "text", text: PROMPT }, { type: "image", mime_type: mime, data }],
         response_format: { type: "image", aspect_ratio: aspect, image_size: "1K" },
-      }, { "Api-Revision": "2026-05-20" }),
-    () =>
+      }, { "Api-Revision": "2026-05-20" })],
+    ["generateContent", () =>
       post(`/v1beta/models/${MODEL}:generateContent`, geminiKey, {
         contents: [{ role: "user", parts: [{ text: PROMPT }, { inline_data: { mime_type: mime, data } }] }],
         generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: aspect } },
-      }),
+      })],
   ];
   let lastError;
-  for (const attempt of attempts) {
+  for (const [via, attempt] of attempts) {
     try {
-      const images = findImages(await attempt()).filter((img) => img.data !== data);
+      const json = await attempt();
+      const all = findImages(json);
+      const images = all.filter((img) => img.data !== data);
       const img = images[images.length - 1];
-      if (img) return `data:${img.mime};base64,${img.data}`;
-      lastError = new Error("Google n'a pas renvoyé de photo retouchée (photo refusée par le filtre ?)");
+      if (img) return { image: `data:${img.mime};base64,${img.data}`, via, count: all.length, skeleton: skeleton(json) };
+      lastError = new Error(`Google n'a pas renvoyé de photo retouchée (via ${via}) : ${skeleton(json)}`);
     } catch (e) {
       if (e.status === 401 || e.status === 403 || /API_KEY/.test(e.reason)) throw new Error(`Clé Google refusée : ${e.message}`);
       if (e.status === 429) throw new Error(`Quota Google atteint : ${e.message}`);

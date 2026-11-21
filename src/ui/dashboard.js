@@ -905,11 +905,13 @@ async function settingsView(root, s) {
     const box = $("#ironresult");
     const fig = (src, label) => `<figure style="margin:0;width:min(260px,45%)"><img src="${src}" alt="${label}" style="width:100%;border-radius:8px;display:block"/><figcaption class="muted small" style="margin-top:4px">${label}</figcaption></figure>`;
     box.innerHTML = fig(before, "Avant") + `<p class="muted small">Retouche en cours (10 à 30 secondes)…</p>`;
-    const after = await busy($("#irontest"), async () => {
+    const res = await busy($("#irontest"), async () => {
       await bg("saveSettings", read());
       return bg("ironTest", before);
     }, "Retouche terminée.");
-    box.innerHTML = fig(before, "Avant") + (after ? fig(after, "Après") : `<p class="muted small">La retouche n'a pas abouti.</p>`);
+    box.innerHTML =
+      fig(before, "Avant") +
+      (res?.image ? fig(res.image, "Après") + `<p class="muted small" style="flex-basis:100%;word-break:break-all">${esc(res.info || "")}</p>` : `<p class="muted small">La retouche n'a pas abouti.</p>`);
   };
   $("#testai").onclick = (e) =>
     busy(e.target, async () => {
