@@ -12,9 +12,11 @@ const BASE = "https://generativelanguage.googleapis.com";
 // « ne rien bouger » rendaient une photo presque identique.
 const PROMPT =
   "Edit this photo of a second-hand garment for a resale listing. The fabric is crumpled: make it look as if the garment had just been " +
-  "steamed and ironed by a professional, pressed completely flat. Remove every wrinkle, crease, crumple and pucker, including the small " +
-  "ones and the wrinkle shadows, on the body, the sleeves, the hood and the pocket, so the fabric lies perfectly smooth; the difference " +
-  "must be strongly visible. Keep the garment's natural seams, hems, ribbing and roughly where the sleeves lie. Keep exactly the same " +
+  "steamed and ironed by a professional, pressed completely flat, as crisp and smooth as a brand-new garment in a shop's flat-lay " +
+  "product photo. Remove absolutely every wrinkle, crease, crumple, ripple and pucker, including the smallest ones, the fine creases " +
+  "around the pocket, the hood and the cuffs, and every wrinkle shadow and highlight, on the body, the sleeves, the hood and the pocket. " +
+  "The fabric surface must be even and uniform, with no visible wrinkle left anywhere; the difference must be dramatic. " +
+  "Keep the garment's natural seams, hems, ribbing and roughly where the sleeves lie. Keep exactly the same " +
   "garment, framing, colours, fabric texture, logos, labels, prints, stitching, drawstrings, buttons, zips and any real defect (stains, " +
   "holes, pilling, fading), and the same background and lighting. Do not add or remove any object.";
 
