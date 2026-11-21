@@ -64,19 +64,37 @@ async function rewritten(uid, details) {
   }
 }
 
-export async function repostItem(uid, itemId, { price, rewrite } = {}) {
+// Photos d'une annonce dans leur ordre, avec l'identifiant Vinted de chacune (pour le choix de la photo principale).
+const photoList = (details) =>
+  (details.photos || [])
+    .map((p) => ({ id: String(p.id), url: p.full_size_url || p.url || p.thumbnails?.find((t) => t.type === "thumb310x430")?.url }))
+    .filter((p) => p.url);
+
+/**
+ * @param {object} [opts]
+ * @param {number} [opts.price]          nouveau prix (sinon le prix actuel)
+ * @param {boolean} [opts.rewrite]       réécriture par l'IA (sinon le réglage)
+ * @param {string} [opts.firstPhotoId]   photo à mettre en premier, choisie dans la file (remplace le choix automatique)
+ */
+export async function repostItem(uid, itemId, { price, rewrite, firstPhotoId } = {}) {
   const details = await call(uid, "itemDetails", itemId);
   const cfg = (await getConfig(uid)).repost;
   rewrite ??= !!cfg.rewrite;
+  let list = photoList(details);
+  if (!list.length) list = photoUrls(details).map((url, i) => ({ id: `n${i}`, url }));
+  const chosen = firstPhotoId ? list.findIndex((p) => p.id === String(firstPhotoId)) : -1;
+  if (chosen > 0) list = [list[chosen], ...list.filter((_, i) => i !== chosen)];
   let photos = [];
-  for (const url of photoUrls(details)) photos.push(await toDataUrl(url));
+  for (const p of list) photos.push(await toDataUrl(p.url));
   if (!photos.length) throw new Error("Annonce sans photo, republication impossible");
   const original = photos;
-  // Photo principale déjà retouchée lors d'une publication précédente : ordre et retouche gardés tels quels.
-  const alreadyIroned = await isIroned(uid, itemId);
+  // Photo principale déjà retouchée lors d'une publication précédente : ordre et retouche gardés tels quels,
+  // sauf si une autre photo a été choisie pour la première place (elle est alors retouchée à son tour).
+  const alreadyIroned = (await isIroned(uid, itemId)) && chosen <= 0;
   let ironed = false;
   let folded = false;
-  if (!alreadyIroned) {
+  if (chosen > 0) ({ photos, ironed } = await ironMain(uid, photos, details.title));
+  else if (!alreadyIroned) {
     if (cfg.foldedFirst !== false) photos = await foldedFirst(uid, details, photos);
     folded = photos !== original;
     ({ photos, ironed } = await ironMain(uid, photos, details.title));
@@ -167,7 +185,7 @@ export async function run(uid) {
 // Les annonces cochées (bouton « Republier ») et celles de la republication automatique attendent ici,
 // puis sont republiées une par une, espacées d'un délai irrégulier, pour ne pas créer une rafale d'annonces.
 
-const QUEUE = "repostQueue"; // [{ id, title, addedAt }]
+const QUEUE = "repostQueue"; // [{ id, title, addedAt, firstPhotoId?, price? }]
 const QSTATE = "repostQueueState"; // { nextAt }
 const MIN_GAP = 5 * 60000; // au moins 5 minutes après la dernière annonce créée (publication comprise)
 const nextDelay = (avg) => Math.round(Math.max(1, avg) * (0.6 + Math.random() * 0.8) * 60000);
@@ -194,6 +212,32 @@ export async function enqueue(uid, ids, source = "") {
   return queueState(uid);
 }
 
+// Fenêtre « Modifier » de la file : les photos de l'annonce (miniatures) et ce qui est déjà choisi.
+export async function queueEntry(uid, id) {
+  const entry = (await getAcc(uid, QUEUE, [])).find((e) => String(e.id) === String(id));
+  if (!entry) throw new Error("Cette annonce n'est plus dans la file.");
+  const details = await call(uid, "itemDetails", id);
+  const photos = (details.photos || []).map((p) => ({
+    id: String(p.id),
+    thumb: p.thumbnails?.find((t) => t.type === "thumb310x430")?.url || p.url || p.full_size_url,
+  }));
+  return { entry, photos, price: Number(details.price?.amount ?? details.price) || null, title: details.title };
+}
+
+/** Modifie une entrée de la file : photo principale (firstPhotoId) et prix ; null remet le choix automatique / le prix actuel. */
+export async function editQueued(uid, id, patch = {}) {
+  const queue = await getAcc(uid, QUEUE, []);
+  if (!queue.some((e) => String(e.id) === String(id))) throw new Error("Cette annonce n'est plus dans la file.");
+  const clean = (e) => {
+    const next = { ...e };
+    if ("firstPhotoId" in patch) patch.firstPhotoId ? (next.firstPhotoId = String(patch.firstPhotoId)) : delete next.firstPhotoId;
+    if ("price" in patch) Number(patch.price) > 0 ? (next.price = Number(patch.price)) : delete next.price;
+    return next;
+  };
+  await setAcc(uid, QUEUE, queue.map((e) => (String(e.id) === String(id) ? clean(e) : e)));
+  return queueState(uid);
+}
+
 export async function dequeue(uid, id) {
   await setAcc(uid, QUEUE, (await getAcc(uid, QUEUE, [])).filter((e) => String(e.id) !== String(id)));
   return queueState(uid);
@@ -215,8 +259,8 @@ export async function runQueue(uid) {
   const [entry, ...rest] = queue;
   await setAcc(uid, QUEUE, rest); // retirée d'abord : une annonce en échec ne bloque pas la file
   try {
-    const created = await repostItem(uid, entry.id);
-    const extras = [created.rewritten && "réécrite", created.folded && "photo pliée en premier", created.ironed && "photo principale repassée"].filter(Boolean).join(", ");
+    const created = await repostItem(uid, entry.id, { firstPhotoId: entry.firstPhotoId, price: entry.price });
+    const extras = [created.rewritten && "réécrite", entry.firstPhotoId && "photo principale choisie", entry.price && `prix ${entry.price} €`, created.folded && "photo pliée en premier", created.ironed && "photo principale repassée"].filter(Boolean).join(", ");
     await log(uid, "Republication", `« ${entry.title} » republiée${extras ? ` (${extras})` : ""}, nouvel id ${created.id}`);
     await setAcc(uid, QSTATE, { nextAt: Date.now() + nextDelay(cfg.queueMinutes) });
     await syncWardrobe(uid);

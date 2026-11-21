@@ -487,13 +487,79 @@ function repostQueueView(box, st) {
         <p class="muted small" style="margin:4px 0 0">${n} annonce${n > 1 ? "s" : ""} en attente. Une republication toutes les ${st.queueMinutes} minutes environ (délai varié au hasard)${at ? `, prochaine vers ${at}` : ""}.</p></div>
       <button class="btn" id="rq-clear">Vider la file</button></div>
     <ol class="small" style="margin:10px 0 0;padding-left:20px">${st.queue
-      .map((e) => `<li data-rq="${esc(e.id)}">${esc(e.title)} <button class="btn ghost small rq-del" title="Retirer de la file">Retirer</button></li>`)
+      .map((e) => {
+        const tags = [e.firstPhotoId && "photo principale choisie", e.price && `${e.price} €`].filter(Boolean).join(" · ");
+        return `<li data-rq="${esc(e.id)}" style="margin:4px 0">${esc(e.title)}${tags ? ` <span class="muted">(${esc(tags)})</span>` : ""}
+          <button class="btn ghost small rq-edit" title="Choisir la photo principale et le prix">Modifier</button>
+          <button class="btn ghost small rq-del" title="Retirer de la file">Retirer</button></li>`;
+      })
       .join("")}</ol></section>`;
+  // busy() renvoie undefined en cas d'erreur : on ne vide pas la liste pour autant.
+  const redraw = (next) => next && repostQueueView(box, next);
   $("#rq-clear", box).onclick = async (e) => {
     if (!confirm("Retirer toutes les annonces de la file de republication ?")) return;
-    repostQueueView(box, await busy(e.target, () => bg("repostClearQueue")));
+    redraw(await busy(e.target, () => bg("repostClearQueue")));
   };
-  for (const li of $$("li[data-rq]", box)) $(".rq-del", li).onclick = async (e) => repostQueueView(box, await busy(e.target, () => bg("repostDequeue", li.dataset.rq)));
+  for (const li of $$("li[data-rq]", box)) {
+    $(".rq-del", li).onclick = async (e) => redraw(await busy(e.target, () => bg("repostDequeue", li.dataset.rq)));
+    $(".rq-edit", li).onclick = () => editRepostEntry(li.dataset.rq, redraw);
+  }
+}
+
+// Fenêtre « Modifier » d'une annonce de la file : photo principale (clic sur une photo) et prix de la republication.
+async function editRepostEntry(id, redraw) {
+  document.querySelector(".qmodal-back")?.remove();
+  const back = document.createElement("div");
+  back.className = "qmodal-back";
+  back.innerHTML = `<div class="qmodal" role="dialog" aria-modal="true" aria-label="Modifier la republication"><p class="muted"><span class="spinner"></span> Chargement des photos…</p></div>`;
+  document.body.appendChild(back);
+  const box = back.firstElementChild;
+  const onKey = (e) => e.key === "Escape" && close();
+  const close = () => {
+    back.remove();
+    document.removeEventListener("keydown", onKey);
+  };
+  document.addEventListener("keydown", onKey);
+  back.onclick = (e) => e.target === back && close();
+
+  let data;
+  try {
+    data = await bg("repostQueueEntry", id);
+  } catch (e) {
+    box.innerHTML = `<p class="bad-text">${esc(e.message)}</p><div class="row"><button class="btn" data-close>Fermer</button></div>`;
+    $("[data-close]", box).onclick = close;
+    return;
+  }
+  let first = data.entry.firstPhotoId || null;
+  box.innerHTML = `<div class="qm-head"><h2>Modifier la republication</h2><button class="btn ghost small" data-close aria-label="Fermer">✕</button></div>
+    <p class="muted small" style="margin:0">${esc(data.title || data.entry.title)}</p>
+    <div><span class="label">Photo principale</span>
+      <p class="muted small" style="margin:2px 0 8px">Touchez la photo à mettre en premier. Sans choix, Navette choisit seule (photo pliée pour les hauts, jambe repliée pour les jeans).</p>
+      <div class="rq-photos" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px"></div></div>
+    <label class="fld"><span>Prix à la republication</span><div class="unit"><input class="rq-price" type="number" step="0.5" min="1" value="${data.entry.price ?? ""}" placeholder="${data.price ?? ""}"/><span>€</span></div></label>
+    <div class="qm-foot"><button class="btn ghost" data-close>Annuler</button><span class="spacer"></span><button class="btn primary" data-save>Enregistrer</button></div>`;
+  const draw = () => {
+    $(".rq-photos", box).innerHTML = data.photos
+      .map((p, i) => {
+        const on = !!first && p.id === first;
+        return `<button type="button" data-pid="${esc(p.id)}" aria-pressed="${on}" aria-label="Photo ${i + 1}${on ? ", en premier" : ""}"
+          style="position:relative;padding:0;border:3px solid ${on ? "var(--accent, #0b7a75)" : "transparent"};border-radius:10px;background:none;cursor:pointer;overflow:hidden">
+          <img src="${esc(p.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:100%;aspect-ratio:3/4;object-fit:cover;display:block"/>
+          ${on ? `<span style="position:absolute;left:4px;top:4px;background:var(--accent, #0b7a75);color:#fff;font-size:11px;padding:1px 6px;border-radius:6px">1re</span>` : ""}
+          ${i === 0 && !on ? `<span style="position:absolute;left:4px;top:4px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;padding:1px 6px;border-radius:6px">actuelle</span>` : ""}</button>`;
+      })
+      .join("");
+    for (const b of $$("[data-pid]", box)) b.onclick = () => ((first = first === b.dataset.pid ? null : b.dataset.pid), draw());
+  };
+  draw();
+  for (const b of $$("[data-close]", box)) b.onclick = close;
+  $("[data-save]", box).onclick = async (e) => {
+    const price = Number($(".rq-price", box).value) || null;
+    const next = await busy(e.target, () => bg("repostEditQueued", id, { firstPhotoId: first, price }), "Republication modifiée.");
+    if (!next) return;
+    close();
+    redraw(next);
+  };
 }
 
 // ---------------- Révision des prix ----------------

@@ -30,6 +30,8 @@ export function accountOps(uid) {
     repostQueue: () => repost.queueState(uid),
     repostEnqueue: (ids) => repost.enqueue(uid, ids),
     repostDequeue: (id) => repost.dequeue(uid, id),
+    repostQueueEntry: (id) => repost.queueEntry(uid, id),
+    repostEditQueued: (id, patch) => repost.editQueued(uid, id, patch),
     repostClearQueue: () => repost.clearQueue(uid),
     async repostItem(id) {
       const created = await repost.repostItem(uid, id);
