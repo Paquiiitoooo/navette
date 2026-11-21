@@ -6,11 +6,13 @@ import { getSettings, getAcc, updateAcc, log } from "./storage.js";
 const MODEL = "gemini-3.1-flash-lite-image";
 const BASE = "https://generativelanguage.googleapis.com";
 
+// Consigne franche sur les plis (une consigne trop prudente rend une photo quasi identique), stricte sur le reste.
 const PROMPT =
-  "Edit this photo of a second-hand garment for a resale listing. Remove only the creases and wrinkles of the fabric so it looks " +
-  "freshly ironed and neat, while staying natural and realistic. Do not change anything else: keep exactly the same garment, " +
-  "shape, folding, framing, colours, fabric texture, logos, labels, prints, stitching, buttons and zips, any real defect " +
-  "(stains, holes, pilling, fading) and the same background and lighting. Do not add or remove any object.";
+  "Edit this photo of a second-hand garment for a resale listing. The fabric is crumpled: make it look as if the garment had just been " +
+  "steamed and ironed by a professional. Remove all wrinkles, creases and crumpled folds so the fabric lies smooth and flat; the " +
+  "difference must be clearly visible. Keep the garment's natural seams, hems, ribbing and the way it is laid out or folded. " +
+  "Keep exactly the same garment, outline, framing, colours, fabric texture, logos, labels, prints, stitching, drawstrings, buttons, " +
+  "zips and any real defect (stains, holes, pilling, fading), and the same background and lighting. Do not add or remove any object.";
 
 // Rapports largeur:hauteur acceptés par le modèle : on prend le plus proche de la photo pour ne pas la recadrer.
 const RATIOS = ["1:1", "3:2", "2:3", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9"];
@@ -50,17 +52,15 @@ function nearestRatio(size) {
   return RATIOS.reduce((best, s) => (gap(s) < gap(best) ? s : best));
 }
 
-// Cherche l'image renvoyée, quelle que soit la forme de la réponse (API Interactions ou generateContent).
-function findImage(node) {
-  if (!node || typeof node !== "object") return null;
-  if (node.type === "image" && typeof node.data === "string" && node.data.length > 100) return { data: node.data, mime: node.mime_type || node.mimeType || "image/png" };
+// Toutes les images de la réponse, quelle que soit sa forme (API Interactions ou generateContent). La réponse
+// Interactions recopie aussi la photo envoyée : on garde la dernière image qui n'est pas celle d'origine.
+function findImages(node, out = []) {
+  if (!node || typeof node !== "object") return out;
+  if (node.type === "image" && typeof node.data === "string" && node.data.length > 100) out.push({ data: node.data, mime: node.mime_type || node.mimeType || "image/png" });
   const inline = node.inlineData || node.inline_data;
-  if (inline?.data && /^image\//.test(inline.mimeType || inline.mime_type || "image/")) return { data: inline.data, mime: inline.mimeType || inline.mime_type || "image/png" };
-  for (const v of Array.isArray(node) ? node : Object.values(node)) {
-    const found = findImage(v);
-    if (found) return found;
-  }
-  return null;
+  if (inline?.data && /^image\//.test(inline.mimeType || inline.mime_type || "image/")) out.push({ data: inline.data, mime: inline.mimeType || inline.mime_type || "image/png" });
+  for (const v of Array.isArray(node) ? node : Object.values(node)) findImages(v, out);
+  return out;
 }
 
 async function post(path, key, body, extraHeaders = {}) {
@@ -107,9 +107,10 @@ export async function ironPhoto(dataUrl) {
   let lastError;
   for (const attempt of attempts) {
     try {
-      const img = findImage(await attempt());
+      const images = findImages(await attempt()).filter((img) => img.data !== data);
+      const img = images[images.length - 1];
       if (img) return `data:${img.mime};base64,${img.data}`;
-      lastError = new Error("Google n'a pas renvoyé d'image (photo refusée par le filtre ?)");
+      lastError = new Error("Google n'a pas renvoyé de photo retouchée (photo refusée par le filtre ?)");
     } catch (e) {
       if (e.status === 401 || e.status === 403 || /API_KEY/.test(e.reason)) throw new Error(`Clé Google refusée : ${e.message}`);
       if (e.status === 429) throw new Error(`Quota Google atteint : ${e.message}`);
