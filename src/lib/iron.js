@@ -181,9 +181,12 @@ async function ironUncached(dataUrl) {
  * Retouche la photo principale d'une annonce si l'option est active. Ne lève jamais : en cas d'échec, l'ordre et les
  * photos d'origine sont gardés et l'erreur est notée dans l'activité.
  */
+// Retouche automatique coupée (novembre 2026) : photos inventées, logo ajouté, pliages faux. La retouche se fait
+// désormais à la main, annonce par annonce, et n'est publiée qu'après validation.
+export const AUTO_IRON = false;
 export async function ironMain(uid, photos, title = "") {
   const { ironMain: on, geminiKey } = await getSettings();
-  if (!on || !geminiKey || !photos?.length || !ironable(title)) return { photos, ironed: false };
+  if (!AUTO_IRON || !on || !geminiKey || !photos?.length || !ironable(title)) return { photos, ironed: false };
   try {
     const first = await ironPhoto(photos[0]);
     return { photos: [first, ...photos.slice(1)], ironed: true };
