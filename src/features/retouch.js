@@ -8,6 +8,23 @@ import { ironPhoto } from "../lib/iron.js";
 import { getItems, syncWardrobe } from "./items.js";
 
 const draftKey = (id) => `repostIron:${id}`;
+
+// ---------- Coffre des photos d'origine ----------
+// Toute photo passée par l'IA est d'abord copiée ici (image complète, sur l'ordinateur ou le serveur, pas chez Vinted) :
+// même si l'annonce est supprimée, republiée ou modifiée, l'originale reste. Une clé par annonce, déplacée à chaque
+// republication avec l'annonce. [{ photoId, data (data URL), at }]
+const vaultKey = (id) => `photoVault:${id}`;
+export const vault = (uid, itemId) => getAcc(uid, vaultKey(itemId), []);
+async function keepOriginal(uid, itemId, photoId, data) {
+  await updateAcc(uid, vaultKey(itemId), [], (list) => (list.some((x) => x.photoId === String(photoId)) ? list : [...list, { photoId: String(photoId), data, at: Date.now() }]));
+}
+/** Suit l'annonce quand elle change d'identifiant (republication, remise en ligne). */
+export async function moveVault(uid, oldId, newId) {
+  const list = await vault(uid, oldId);
+  if (!list.length) return;
+  await updateAcc(uid, vaultKey(newId), [], (cur) => [...cur, ...list.filter((x) => !cur.some((c) => c.photoId === x.photoId))]);
+  await chrome.storage.local.remove(`acc:${uid}:${vaultKey(oldId)}`);
+}
 const fullUrl = (p) => p?.full_size_url || p?.url || p?.thumbnails?.find((t) => t.type === "thumb310x430")?.url || "";
 const thumbUrl = (p) => p?.thumbnails?.find((t) => t.type === "thumb310x430")?.url || p?.url || p?.full_size_url || "";
 
@@ -20,6 +37,7 @@ export async function preview(uid, itemId, photoId) {
   const p = photos.find((x) => String(x.id) === String(photoId)) || photos[0];
   if (!p) throw new Error("Annonce sans photo.");
   const before = await toDataUrl(fullUrl(p));
+  await keepOriginal(uid, itemId, p.id, before); // l'originale d'abord, avant tout appel à l'IA
   const image = await ironPhoto(before, { fresh: true });
   const draft = { photoId: String(p.id), image, at: Date.now(), validated: false };
   await setAcc(uid, draftKey(itemId), draft);
@@ -73,7 +91,8 @@ export async function ironedList(uid) {
   for (const it of items) {
     const d = await call(uid, "itemDetails", it.id).catch(() => null);
     if (!d) continue;
-    out.push({ id: String(it.id), title: d.title, url: d.url || it.url || "", at: marks[String(it.id)], photos: (d.photos || []).map((p) => ({ id: String(p.id), thumb: thumbUrl(p), full: fullUrl(p) })) });
+    const originals = await vault(uid, it.id);
+    out.push({ id: String(it.id), title: d.title, url: d.url || it.url || "", at: marks[String(it.id)], hasOriginal: originals.length > 0, photos: (d.photos || []).map((p) => ({ id: String(p.id), thumb: thumbUrl(p), full: fullUrl(p) })) });
   }
   return out;
 }
@@ -106,6 +125,20 @@ export async function replaceMain(uid, itemId, dataUrl) {
   await unmark(uid, itemId);
   await syncWardrobe(uid).catch(() => {});
   await log(uid, "Retouche", `« ${d.title} » : photo principale remplacée par une photo de la galerie`);
+  return true;
+}
+
+/** Remet la photo d'origine (gardée dans le coffre) à la place de la photo IA, sans republier. */
+export async function restoreOriginal(uid, itemId) {
+  const list = await vault(uid, itemId);
+  if (!list.length) throw new Error("Aucune photo d'origine sauvegardée pour cette annonce (retouche faite avant la sauvegarde automatique).");
+  const d = await call(uid, "itemDetails", itemId);
+  const id = await call(uid, "uploadPhoto", list[list.length - 1].data);
+  if (!id) throw new Error("Vinted n'a pas accepté la photo.");
+  await call(uid, "updateItem", itemId, { photos: [{ id }, ...(d.photos || []).slice(1)] });
+  await unmark(uid, itemId);
+  await syncWardrobe(uid).catch(() => {});
+  await log(uid, "Retouche", `« ${d.title} » : photo d'origine remise en premier`);
   return true;
 }
 

@@ -536,13 +536,14 @@ async function ironedPanel(box) {
   }
   box.innerHTML = `<section class="panel pad section">
     <h2 style="margin:0">Photos retouchées par l'IA, à vérifier</h2>
-    <p class="muted small" style="margin:4px 0 12px">La photo principale de ces annonces a été générée par l'IA. Si elle ne ressemble pas au vêtement, retirez-la : la photo suivante, une vraie, devient la principale. L'annonce est modifiée sans être republiée, ses favoris restent.</p>
+    <p class="muted small" style="margin:4px 0 12px">La photo principale de ces annonces a été générée par l'IA. Toute photo passée par l'IA est désormais sauvegardée avant la retouche : « Remettre l'originale » la remet en premier. Si elle ne ressemble pas au vêtement, retirez-la : la photo suivante, une vraie, devient la principale. L'annonce est modifiée sans être republiée, ses favoris restent.</p>
     <div class="st-ironed" style="display:flex;flex-direction:column;gap:14px">${list
       .map(
         (it) => `<div data-ir="${esc(it.id)}" style="border-top:1px solid var(--line-soft);padding-top:12px">
         <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><a class="title" href="${esc(it.url)}" target="_blank">${esc(it.title)}</a>
           <div class="row" style="gap:6px;flex-wrap:wrap">
-            <button class="btn primary small" data-a="remove" ${it.photos.length < 2 ? "disabled" : ""}>Retirer la photo IA</button>
+            ${it.hasOriginal ? `<button class="btn primary small" data-a="restore">Remettre l'originale</button>` : ""}
+            <button class="btn ${it.hasOriginal ? "" : "primary "}small" data-a="remove" ${it.photos.length < 2 ? "disabled" : ""}>Retirer la photo IA</button>
             <button class="btn small" data-a="replace">Remplacer par une photo…</button><input type="file" accept="image/*" hidden/>
             <button class="btn ghost small" data-a="keep" title="La retouche convient : ne plus la proposer ici">Elle est bien</button></div></div>
         <div class="row" style="gap:6px;margin-top:8px;flex-wrap:nowrap;overflow-x:auto">${it.photos
@@ -564,6 +565,7 @@ async function ironedPanel(box) {
       done(await busy(e.target, () => bg("retouchRemoveMain", id), "Photo IA retirée de l'annonce."));
     };
     $("[data-a=keep]", row).onclick = async (e) => done(await busy(e.target, () => bg("retouchKeep", id), ""));
+    if ($("[data-a=restore]", row)) $("[data-a=restore]", row).onclick = async (e) => done(await busy(e.target, () => bg("retouchRestoreOriginal", id), "Photo d'origine remise en premier."));
     const file = $("input[type=file]", row);
     $("[data-a=replace]", row).onclick = () => file.click();
     file.onchange = async () => {
@@ -649,7 +651,7 @@ async function editRepostEntry(id, redraw) {
       <p class="muted small" style="margin:2px 0 8px">Touchez la photo à mettre en premier. Sans choix, Navette choisit seule (photo pliée pour les hauts, jambe repliée pour les jeans).</p>
       <div class="rq-photos" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px"></div></div>
     <div><span class="label">Effet repassé (facultatif)</span>
-      <p class="muted small" style="margin:2px 0 8px">Génère une version défroissée de la photo principale choisie. Rien n'est publié tant que vous ne l'avez pas validée, et la photo d'origine reste juste derrière dans l'annonce. Environ 3 centimes par génération.</p>
+      <p class="muted small" style="margin:2px 0 8px">Génère une version défroissée de la photo principale choisie. Rien n'est publié tant que vous ne l'avez pas validée. La photo d'origine est sauvegardée avant la retouche et reste juste derrière dans l'annonce. Environ 3 centimes par génération.</p>
       <div class="rq-retouch"></div></div>
     <label class="fld"><span>Prix à la republication</span><div class="unit"><input class="rq-price" type="number" step="0.5" min="1" value="${data.entry.price ?? ""}" placeholder="${data.price ?? ""}"/><span>€</span></div></label>
     <div class="qm-foot"><button class="btn ghost" data-close>Annuler</button><span class="spacer"></span><button class="btn primary" data-save>Enregistrer</button></div>`;

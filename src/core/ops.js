@@ -41,6 +41,7 @@ export function accountOps(uid) {
     retouchRemoveMain: (id) => retouch.removeMain(uid, id),
     retouchReplaceMain: (id, dataUrl) => retouch.replaceMain(uid, id, dataUrl),
     retouchKeep: (id) => retouch.keep(uid, id),
+    retouchRestoreOriginal: (id) => retouch.restoreOriginal(uid, id),
     repostClearQueue: () => repost.clearQueue(uid),
     async repostItem(id) {
       const created = await repost.repostItem(uid, id);

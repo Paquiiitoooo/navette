@@ -57,6 +57,9 @@ export async function restore(uid, itemId, overrides = {}) {
   await setMeta(uid, created.id, { postedAt: Date.now(), restoredFrom: itemId });
   // La photo principale retouchée (effet repassé) est reprise telle quelle : la nouvelle annonce ne sera pas retouchée à nouveau.
   if (await isIroned(uid, itemId)) await markIroned(uid, created.id);
+  // Copie (et non déplacement) : l'ancienne sauvegarde peut resservir.
+  const originals = await getAcc(uid, `photoVault:${itemId}`, []);
+  if (originals.length) await updateAcc(uid, `photoVault:${created.id}`, [], (cur) => (cur.length ? cur : originals));
   await saveBackup(uid, created.id, { ...details, photos: b.details.photos });
   await updateAcc(uid, "backups", {}, (all) => {
     all[created.id].photoData = b.photoData;

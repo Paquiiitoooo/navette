@@ -113,6 +113,7 @@ export async function repostItem(uid, itemId, { price, rewrite, firstPhotoId, ir
   created.ironed = ironed;
   if (ironed || alreadyIroned) await markIroned(uid, created.id, itemId);
   if (useIroned) await retouch.forget(uid, itemId);
+  await retouch.moveVault(uid, itemId, created.id); // les photos d'origine suivent l'annonce
   await setAcc(uid, "lastListingAt", Date.now());
   await call(uid, "deleteItem", itemId);
   await remapItemId(uid, itemId, created.id);
