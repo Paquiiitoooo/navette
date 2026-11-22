@@ -22,7 +22,10 @@ const PROMPT =
   "positions: do not straighten it, make it symmetrical or tidy it. Logos, embroideries, labels and text must stay sharp and " +
   "identical, not redrawn. Keep the same framing, colours, seams, ribbing, buttons, zips and any real defect (stains, holes, pilling, " +
   "fading), and the same floor, background and lighting. The garment lies flat directly on the floor: do not add any drop shadow, " +
-  "outline glow or halo, and do not make it look lifted or floating. Do not add or remove any object.";
+  "outline glow or halo, and do not make it look lifted or floating. Do not add or remove any object. Never add, duplicate, move " +
+  "or invent a logo, label or embroidery: there must be exactly the same logos, at the same places, as in the original. It must " +
+  "remain the very same physical item (same knit or weave pattern, same cut, same collar, same fold lines); if you cannot remove " +
+  "the wrinkles without changing the item, change less.";
 
 // Matières à poils ou bouclées : elles ne se froissent presque pas et l'IA réinvente leur relief (essai sur une polaire
 // Fila, novembre 2026). Leur photo n'est jamais retouchée.
@@ -99,9 +102,9 @@ function skeleton(json) {
   return s.length > 1500 ? `${s.slice(0, 1500)}…` : s;
 }
 
-/** Lisse les plis d'une photo : renvoie la photo retouchée (data URL). */
-export async function ironPhoto(dataUrl) {
-  return (await ironPhotoDetailed(dataUrl)).image;
+/** Lisse les plis d'une photo : renvoie la photo retouchée (data URL). fresh : nouvelle génération, sans le cache. */
+export async function ironPhoto(dataUrl, { fresh = false } = {}) {
+  return (await ironPhotoDetailed(dataUrl, { fresh })).image;
 }
 
 /** Essai depuis les réglages : la photo retouchée et de quoi comprendre ce que Google a renvoyé. */
@@ -126,9 +129,9 @@ async function cacheKey(data) {
   return Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function ironPhotoDetailed(dataUrl) {
+async function ironPhotoDetailed(dataUrl, { fresh = false } = {}) {
   const key = await cacheKey(String(dataUrl).split(",")[1] || "");
-  if (cache.has(key)) return { ...cache.get(key), via: `${cache.get(key).via}, déjà retouchée (cache, rien de facturé)` };
+  if (!fresh && cache.has(key)) return { ...cache.get(key), via: `${cache.get(key).via}, déjà retouchée (cache, rien de facturé)` };
   const r = await ironUncached(dataUrl);
   cache.set(key, r);
   if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);

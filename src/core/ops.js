@@ -4,6 +4,7 @@ import { call } from "../lib/vinted.js";
 import { getAcc, setAcc, updateAcc, getConfig, setConfig, getSettings, log } from "../lib/storage.js";
 import { uuid, humanDelay } from "../lib/util.js";
 import * as repost from "../features/repost.js";
+import * as retouch from "../features/retouch.js";
 import * as inbox from "../features/inbox.js";
 import * as sales from "../features/sales.js";
 import * as pricing from "../features/pricing.js";
@@ -32,6 +33,14 @@ export function accountOps(uid) {
     repostDequeue: (id) => repost.dequeue(uid, id),
     repostQueueEntry: (id) => repost.queueEntry(uid, id),
     repostEditQueued: (id, patch) => repost.editQueued(uid, id, patch),
+    retouchPreview: (id, photoId) => retouch.preview(uid, id, photoId),
+    retouchCurrent: (id) => retouch.current(uid, id),
+    retouchAccept: (id) => retouch.accept(uid, id),
+    retouchDiscard: (id) => retouch.discard(uid, id),
+    retouchIronedList: () => retouch.ironedList(uid),
+    retouchRemoveMain: (id) => retouch.removeMain(uid, id),
+    retouchReplaceMain: (id, dataUrl) => retouch.replaceMain(uid, id, dataUrl),
+    retouchKeep: (id) => retouch.keep(uid, id),
     repostClearQueue: () => repost.clearQueue(uid),
     async repostItem(id) {
       const created = await repost.repostItem(uid, id);

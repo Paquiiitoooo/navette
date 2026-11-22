@@ -337,6 +337,7 @@ async function itemsView(root) {
       <div class="row"><button class="btn primary" id="review-prices" title="Compare chaque prix aux ventes réelles d'articles semblables, sans IA">Réviser les prix</button>
       <button class="btn" id="refresh">Synchroniser avec Vinted</button></div></div>
     <div id="price-review"></div>
+    <div id="ironed-panel"></div>
     <div id="repost-queue"></div>
     <div class="panel section">
       <div class="bulkbar no-print">
@@ -406,6 +407,7 @@ async function itemsView(root) {
     repostQueueView($("#repost-queue"), st);
   };
   bg("repostQueue").then((st) => repostQueueView($("#repost-queue"), st)).catch(() => {});
+  ironedPanel($("#ironed-panel"));
 
   // Suppression : confirmation, puis une annonce après l'autre avec une pause, comme les autres actions.
   const removeItems = async (btn, ids) => {
@@ -474,6 +476,67 @@ ${n > 1 ? "Elles seront sauvegardées" : "Elle sera sauvegardée"} avant (onglet
   }
 }
 
+// ---------------- Photos retouchées par l'IA, à vérifier ----------------
+// Annonces en ligne dont la photo principale a été retouchée : on la retire (la photo suivante devient la principale),
+// on la remplace par une photo de la galerie, ou on la garde. Modification de l'annonce, sans republier.
+
+async function ironedPanel(box) {
+  if (!box) return;
+  let list;
+  try {
+    list = await bg("retouchIronedList");
+  } catch {
+    return;
+  }
+  if (!list?.length) {
+    box.innerHTML = "";
+    return;
+  }
+  box.innerHTML = `<section class="panel pad section">
+    <h2 style="margin:0">Photos retouchées par l'IA, à vérifier</h2>
+    <p class="muted small" style="margin:4px 0 12px">La photo principale de ces annonces a été générée par l'IA. Si elle ne ressemble pas au vêtement, retirez-la : la photo suivante, une vraie, devient la principale. L'annonce est modifiée sans être republiée, ses favoris restent.</p>
+    <div class="st-ironed" style="display:flex;flex-direction:column;gap:14px">${list
+      .map(
+        (it) => `<div data-ir="${esc(it.id)}" style="border-top:1px solid var(--line-soft);padding-top:12px">
+        <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><a class="title" href="${esc(it.url)}" target="_blank">${esc(it.title)}</a>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <button class="btn primary small" data-a="remove" ${it.photos.length < 2 ? "disabled" : ""}>Retirer la photo IA</button>
+            <button class="btn small" data-a="replace">Remplacer par une photo…</button><input type="file" accept="image/*" hidden/>
+            <button class="btn ghost small" data-a="keep" title="La retouche convient : ne plus la proposer ici">Elle est bien</button></div></div>
+        <div class="row" style="gap:6px;margin-top:8px;flex-wrap:nowrap;overflow-x:auto">${it.photos
+          .map(
+            (p, i) => `<figure style="margin:0;flex:0 0 72px"><img src="${esc(p.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:72px;aspect-ratio:3/4;object-fit:cover;border-radius:6px;display:block;${i ? "" : "outline:2px solid var(--bad);outline-offset:1px"}"/>
+            <figcaption class="muted small" style="font-size:11px">${i ? `photo ${i + 1}` : "IA"}</figcaption></figure>`,
+          )
+          .join("")}</div></div>`,
+      )
+      .join("")}</div></section>`;
+  for (const row of $$("[data-ir]", box)) {
+    const id = row.dataset.ir;
+    const done = (r) => r !== undefined && ironedPanel(box);
+    $("[data-a=remove]", row).onclick = async (e) => {
+      if (!confirm("Retirer la photo générée par l'IA de cette annonce ? La photo suivante deviendra la principale.")) return;
+      done(await busy(e.target, () => bg("retouchRemoveMain", id), "Photo IA retirée de l'annonce."));
+    };
+    $("[data-a=keep]", row).onclick = async (e) => done(await busy(e.target, () => bg("retouchKeep", id), ""));
+    const file = $("input[type=file]", row);
+    $("[data-a=replace]", row).onclick = () => file.click();
+    file.onchange = async () => {
+      const f = file.files[0];
+      file.value = "";
+      if (!f) return;
+      const bmp = await createImageBitmap(f, { imageOrientation: "from-image" });
+      const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * k);
+      c.height = Math.round(bmp.height * k);
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      bmp.close();
+      done(await busy($("[data-a=replace]", row), () => bg("retouchReplaceMain", id, c.toDataURL("image/jpeg", 0.9)), "Photo principale remplacée."));
+    };
+  }
+}
+
 // ---------------- File de republication ----------------
 
 function repostQueueView(box, st) {
@@ -491,9 +554,9 @@ function repostQueueView(box, st) {
       <button class="btn" id="rq-clear">Vider la file</button></div>
     <ol class="small" style="margin:10px 0 0;padding-left:20px">${st.queue
       .map((e) => {
-        const tags = [e.firstPhotoId && "photo principale choisie", e.price && `${e.price} €`].filter(Boolean).join(" · ");
+        const tags = [e.firstPhotoId && "photo principale choisie", e.ironed && "version repassée validée", e.price && `${e.price} €`].filter(Boolean).join(" · ");
         return `<li data-rq="${esc(e.id)}" style="margin:4px 0">${esc(e.title)}${tags ? ` <span class="muted">(${esc(tags)})</span>` : ""}
-          <button class="btn ghost small rq-edit" title="Choisir la photo principale et le prix">Modifier</button>
+          <button class="btn ghost small rq-edit" title="Choisir la photo principale, la retoucher, changer le prix">Modifier</button>
           <button class="btn ghost small rq-del" title="Retirer de la file">Retirer</button></li>`;
       })
       .join("")}</ol></section>`;
@@ -534,11 +597,15 @@ async function editRepostEntry(id, redraw) {
     return;
   }
   let first = data.entry.firstPhotoId || null;
+  let retouch = await bg("retouchCurrent", id).catch(() => null); // { photoId, after, validated }
   box.innerHTML = `<div class="qm-head"><h2>Modifier la republication</h2><button class="btn ghost small" data-close aria-label="Fermer">✕</button></div>
     <p class="muted small" style="margin:0">${esc(data.title || data.entry.title)}</p>
     <div><span class="label">Photo principale</span>
       <p class="muted small" style="margin:2px 0 8px">Touchez la photo à mettre en premier. Sans choix, Navette choisit seule (photo pliée pour les hauts, jambe repliée pour les jeans).</p>
       <div class="rq-photos" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px"></div></div>
+    <div><span class="label">Effet repassé (facultatif)</span>
+      <p class="muted small" style="margin:2px 0 8px">Génère une version défroissée de la photo principale choisie. Rien n'est publié tant que vous ne l'avez pas validée, et la photo d'origine reste juste derrière dans l'annonce. Environ 3 centimes par génération.</p>
+      <div class="rq-retouch"></div></div>
     <label class="fld"><span>Prix à la republication</span><div class="unit"><input class="rq-price" type="number" step="0.5" min="1" value="${data.entry.price ?? ""}" placeholder="${data.price ?? ""}"/><span>€</span></div></label>
     <div class="qm-foot"><button class="btn ghost" data-close>Annuler</button><span class="spacer"></span><button class="btn primary" data-save>Enregistrer</button></div>`;
   const draw = () => {
@@ -552,9 +619,48 @@ async function editRepostEntry(id, redraw) {
           ${i === 0 && !on ? `<span style="position:absolute;left:4px;top:4px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;padding:1px 6px;border-radius:6px">actuelle</span>` : ""}</button>`;
       })
       .join("");
-    for (const b of $$("[data-pid]", box)) b.onclick = () => ((first = first === b.dataset.pid ? null : b.dataset.pid), draw());
+    for (const b of $$("[data-pid]", box)) b.onclick = () => ((first = first === b.dataset.pid ? null : b.dataset.pid), draw(), drawRetouch());
+  };
+  // Assistant : générer, regarder, valider ou régénérer. La version ne vaut que pour la photo dont elle est issue.
+  const target = () => first || data.photos[0]?.id;
+  const drawRetouch = () => {
+    const el = $(".rq-retouch", box);
+    const fits = retouch && retouch.photoId === target();
+    const src = data.photos.find((p) => p.id === target())?.thumb || "";
+    const fig = (s, l) => `<figure style="margin:0;flex:1;min-width:0;max-width:240px"><img src="${esc(s)}" alt="${l}" referrerpolicy="no-referrer" style="width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:8px;display:block"/><figcaption class="muted small" style="margin-top:4px">${l}</figcaption></figure>`;
+    el.innerHTML = fits
+      ? `<div class="row" style="gap:10px;align-items:flex-start;flex-wrap:nowrap">${fig(src, "Originale")}${fig(retouch.after, retouch.validated ? "Version validée" : "Version repassée, à vérifier")}</div>
+         <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">
+           ${retouch.validated ? `<span class="small" style="align-self:center">Validée : elle passera en premier à la republication.</span>` : `<button class="btn primary small" data-rt="accept">Utiliser cette version</button>`}
+           <button class="btn small" data-rt="again">Régénérer</button>
+           <button class="btn ghost small" data-rt="discard">Ne pas retoucher</button></div>`
+      : `<button class="btn small" data-rt="gen">Générer la version repassée de la photo principale</button>`;
+    const act = async (btn, fn) => {
+      const r = await busy(btn, fn, "");
+      if (r !== undefined) drawRetouch();
+    };
+    const gen = (btn) => act(btn, async () => (retouch = await bg("retouchPreview", id, target())));
+    if ($("[data-rt=gen]", el)) $("[data-rt=gen]", el).onclick = (e) => gen(e.target);
+    if ($("[data-rt=again]", el)) $("[data-rt=again]", el).onclick = (e) => gen(e.target);
+    if ($("[data-rt=accept]", el))
+      $("[data-rt=accept]", el).onclick = (e) =>
+        act(e.target, async () => {
+          await bg("retouchAccept", id);
+          first = retouch.photoId;
+          retouch = { ...retouch, validated: true };
+          draw();
+          return true;
+        });
+    if ($("[data-rt=discard]", el))
+      $("[data-rt=discard]", el).onclick = (e) =>
+        act(e.target, async () => {
+          await bg("retouchDiscard", id);
+          retouch = null;
+          return true;
+        });
   };
   draw();
+  drawRetouch();
   for (const b of $$("[data-close]", box)) b.onclick = close;
   $("[data-save]", box).onclick = async (e) => {
     const price = Number($(".rq-price", box).value) || null;
@@ -894,8 +1000,6 @@ async function settingsView(root, s) {
       <div class="form-row"><span class="label">Vérifier la clé</span><div><button class="btn" id="testai">Tester la clé</button></div></div>
       <div class="form-row"><label class="label" for="geminiKey">Clé API Google (retouche des photos)<span class="help">Pour l'effet repassé. À créer sur aistudio.google.com, rubrique « Get API key », avec la facturation activée (pas d'offre gratuite pour les images). Environ 3,5 centimes par photo retouchée.</span></label>
         <input id="geminiKey" type="password" placeholder="AIza…" autocomplete="off"/></div>
-      <div class="form-row"><label class="label" for="ironMain">Effet repassé sur la photo principale<span class="help">À la création et à la republication, les plis de la photo principale sont lissés. Les autres photos restent telles quelles, les défauts réels restent visibles. Jamais sur les polaires, sherpas et moumoutes (l’IA se voit sur ces matières). Une annonce déjà retouchée n'est pas retouchée une deuxième fois.</span></label>
-        <label class="row" style="gap:8px"><input id="ironMain" type="checkbox"/> Activé</label></div>
       <div class="form-row stack"><span class="label">Essayer la retouche<span class="help">Choisissez une photo froissée : Navette montre l'avant et l'après, rien n'est publié.</span></span>
         <div><button class="btn" id="irontest" type="button">Essayer sur une photo</button><input id="ironfile" type="file" accept="image/*" hidden/></div>
         <div id="ironresult" class="row" style="gap:12px;flex-wrap:wrap"></div></div>
@@ -919,7 +1023,6 @@ async function settingsView(root, s) {
   for (const k of ["domain", "currency", "delayMin", "delayMax", "anthropicKey", "anthropicWorkspace", "aiModel", "descStyle", "styleProfiles", "styleSamples", "listingFooter", "cloudUrl", "cloudToken"]) $(`#${k}`).value = settings[k] ?? "";
   $$("[data-seller]", root).forEach((el) => (el.value = settings.seller[el.dataset.seller] || ""));
   $("#geminiKey").value = settings.geminiKey || "";
-  $("#ironMain").checked = !!settings.ironMain;
   bindPending(root);
 
   const read = () => ({
@@ -931,7 +1034,7 @@ async function settingsView(root, s) {
     anthropicKey: $("#anthropicKey").value.trim(),
     anthropicWorkspace: $("#anthropicWorkspace").value.trim(),
     geminiKey: $("#geminiKey").value.trim(),
-    ironMain: $("#ironMain").checked,
+    ironMain: false,
     aiModel: $("#aiModel").value,
     listingFooter: $("#listingFooter").value,
     descStyle: $("#descStyle").value || "structured",

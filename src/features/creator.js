@@ -3,7 +3,6 @@
 import { call } from "../lib/vinted.js";
 import { getAcc, setAcc, getSettings, log } from "../lib/storage.js";
 import { setMeta } from "./items.js";
-import { ironMain, markIroned } from "../lib/iron.js";
 
 const WEEK = 7 * 86400000;
 // v2 : tailles du nouveau formulaire de Vinted (les anciennes en mémoire ne sont plus valables).
@@ -198,9 +197,7 @@ export async function publishListing(uid, l) {
     package_size_id: l.packageSizeId,
     currency: "EUR",
   };
-  const { photos, ironed } = await ironMain(uid, l.photos, l.title);
-  const item = await call(uid, "createItem", src, photos, l.price);
-  if (item?.id && ironed) await markIroned(uid, item.id);
+  const item = await call(uid, "createItem", src, l.photos, l.price);
   if (item?.id) await setMeta(uid, item.id, { activity: l.activity || null, title: l.title, sku: l.sku || null });
   await log(uid, "Création", `Annonce publiée : « ${l.title} »${l.sku ? ` (${l.sku})` : ""}, ${l.price} €`);
   return { id: item?.id, url: item?.url || null };

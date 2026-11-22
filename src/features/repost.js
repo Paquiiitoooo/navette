@@ -5,7 +5,8 @@ import { getAcc, setAcc, getConfig, log } from "../lib/storage.js";
 import { getItems, isActive, postedAt, remapItemId, setMeta, syncWardrobe } from "./items.js";
 import { saveBackup } from "./backup.js";
 import { rewriteListing, foldedPhoto } from "../lib/ai.js";
-import { ironMain, isIroned, markIroned } from "../lib/iron.js";
+import { isIroned, markIroned } from "../lib/iron.js";
+import * as retouch from "./retouch.js";
 import { styleExamples } from "./creator.js";
 
 // Photo principale selon le vêtement : hauts (pas les blousons, doudounes, manteaux) → la photo pliée, bien à plat ;
@@ -75,8 +76,9 @@ const photoList = (details) =>
  * @param {number} [opts.price]          nouveau prix (sinon le prix actuel)
  * @param {boolean} [opts.rewrite]       réécriture par l'IA (sinon le réglage)
  * @param {string} [opts.firstPhotoId]   photo à mettre en premier, choisie dans la file (remplace le choix automatique)
+ * @param {boolean} [opts.ironed]        une version repassée de cette photo a été validée dans la file
  */
-export async function repostItem(uid, itemId, { price, rewrite, firstPhotoId } = {}) {
+export async function repostItem(uid, itemId, { price, rewrite, firstPhotoId, ironed: useIroned } = {}) {
   const details = await call(uid, "itemDetails", itemId);
   const cfg = (await getConfig(uid)).repost;
   rewrite ??= !!cfg.rewrite;
@@ -88,17 +90,17 @@ export async function repostItem(uid, itemId, { price, rewrite, firstPhotoId } =
   for (const p of list) photos.push(await toDataUrl(p.url));
   if (!photos.length) throw new Error("Annonce sans photo, republication impossible");
   const original = photos;
-  // Photo principale déjà retouchée lors d'une publication précédente : ordre et retouche gardés tels quels,
-  // sauf si une autre photo a été choisie pour la première place (elle est alors retouchée à son tour).
+  // Photo principale déjà retouchée lors d'une publication précédente : ordre gardé tel quel.
   const alreadyIroned = (await isIroned(uid, itemId)) && chosen <= 0;
-  let ironed = false;
   let folded = false;
-  if (chosen > 0) ({ photos, ironed } = await ironMain(uid, photos, details.title));
-  else if (!alreadyIroned) {
-    if (cfg.foldedFirst !== false) photos = await foldedFirst(uid, details, photos);
+  if (chosen < 0 && !alreadyIroned && cfg.foldedFirst !== false) {
+    photos = await foldedFirst(uid, details, photos);
     folded = photos !== original;
-    ({ photos, ironed } = await ironMain(uid, photos, details.title));
   }
+  // Version repassée validée à la main dans la file : elle passe en premier, la photo d'origine juste derrière.
+  const ironedImage = useIroned ? await retouch.validatedFor(uid, itemId, list[0]?.id) : null;
+  if (ironedImage) photos = [ironedImage, ...photos].slice(0, 20);
+  const ironed = !!ironedImage;
 
   // Sauvegarde avant toute modification : si la création échoue, rien n'est perdu.
   await saveBackup(uid, itemId, details);
@@ -110,6 +112,7 @@ export async function repostItem(uid, itemId, { price, rewrite, firstPhotoId } =
   created.folded = folded;
   created.ironed = ironed;
   if (ironed || alreadyIroned) await markIroned(uid, created.id, itemId);
+  if (useIroned) await retouch.forget(uid, itemId);
   await setAcc(uid, "lastListingAt", Date.now());
   await call(uid, "deleteItem", itemId);
   await remapItemId(uid, itemId, created.id);
@@ -230,6 +233,7 @@ export async function editQueued(uid, id, patch = {}) {
   if (!queue.some((e) => String(e.id) === String(id))) throw new Error("Cette annonce n'est plus dans la file.");
   const clean = (e) => {
     const next = { ...e };
+    if ("firstPhotoId" in patch && String(patch.firstPhotoId || "") !== String(e.firstPhotoId || "")) delete next.ironed; // autre photo : la version repassée ne vaut plus
     if ("firstPhotoId" in patch) patch.firstPhotoId ? (next.firstPhotoId = String(patch.firstPhotoId)) : delete next.firstPhotoId;
     if ("price" in patch) Number(patch.price) > 0 ? (next.price = Number(patch.price)) : delete next.price;
     return next;
@@ -259,8 +263,8 @@ export async function runQueue(uid) {
   const [entry, ...rest] = queue;
   await setAcc(uid, QUEUE, rest); // retirée d'abord : une annonce en échec ne bloque pas la file
   try {
-    const created = await repostItem(uid, entry.id, { firstPhotoId: entry.firstPhotoId, price: entry.price });
-    const extras = [created.rewritten && "réécrite", entry.firstPhotoId && "photo principale choisie", entry.price && `prix ${entry.price} €`, created.folded && "photo pliée en premier", created.ironed && "photo principale repassée"].filter(Boolean).join(", ");
+    const created = await repostItem(uid, entry.id, { firstPhotoId: entry.firstPhotoId, price: entry.price, ironed: entry.ironed });
+    const extras = [created.rewritten && "réécrite", entry.firstPhotoId && "photo principale choisie", entry.price && `prix ${entry.price} €`, created.folded && "photo pliée en premier", created.ironed && "version repassée validée en premier, originale juste derrière"].filter(Boolean).join(", ");
     await log(uid, "Republication", `« ${entry.title} » republiée${extras ? ` (${extras})` : ""}, nouvel id ${created.id}`);
     await setAcc(uid, QSTATE, { nextAt: Date.now() + nextDelay(cfg.queueMinutes) });
     await syncWardrobe(uid);
