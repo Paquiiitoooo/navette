@@ -23,7 +23,7 @@ export async function preview(uid, itemId, photoId) {
   const image = await ironPhoto(before, { fresh: true });
   const draft = { photoId: String(p.id), image, at: Date.now(), validated: false };
   await setAcc(uid, draftKey(itemId), draft);
-  return { photoId: draft.photoId, before: thumbUrl(p), after: image, validated: false };
+  return { photoId: draft.photoId, before: fullUrl(p), after: image, validated: false };
 }
 
 /** Version déjà générée pour cette annonce (pour rouvrir la fenêtre sans repayer). */
@@ -73,7 +73,7 @@ export async function ironedList(uid) {
   for (const it of items) {
     const d = await call(uid, "itemDetails", it.id).catch(() => null);
     if (!d) continue;
-    out.push({ id: String(it.id), title: d.title, url: d.url || it.url || "", at: marks[String(it.id)], photos: (d.photos || []).map((p) => ({ id: String(p.id), thumb: thumbUrl(p) })) });
+    out.push({ id: String(it.id), title: d.title, url: d.url || it.url || "", at: marks[String(it.id)], photos: (d.photos || []).map((p) => ({ id: String(p.id), thumb: thumbUrl(p), full: fullUrl(p) })) });
   }
   return out;
 }

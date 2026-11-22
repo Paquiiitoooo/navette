@@ -476,6 +476,48 @@ ${n > 1 ? "Elles seront sauvegardées" : "Elle sera sauvegardée"} avant (onglet
   }
 }
 
+// ---------------- Visionneuse de photos ----------------
+// Photo en grand au clic, avec flèches (clavier ou boutons) pour passer d'une photo à l'autre, par exemple
+// de l'originale à la version IA. Échap ou clic à côté pour fermer.
+function zoom(list, start = 0) {
+  document.querySelector(".zoom-back")?.remove();
+  let i = start;
+  const back = document.createElement("div");
+  back.className = "zoom-back";
+  back.setAttribute("role", "dialog");
+  back.setAttribute("aria-modal", "true");
+  back.setAttribute("aria-label", "Photo en grand");
+  document.body.appendChild(back);
+  const close = () => {
+    back.remove();
+    window.removeEventListener("keydown", onKey, true);
+  };
+  const go = (d) => ((i = (i + d + list.length) % list.length), draw());
+  // Écouté avant la fenêtre « Modifier » : Échap ferme la photo, pas la fenêtre en dessous.
+  const onKey = (e) => {
+    if (["Escape", "ArrowRight", "ArrowLeft"].includes(e.key)) e.stopPropagation();
+    if (e.key === "Escape") close();
+    else if (e.key === "ArrowRight") go(1);
+    else if (e.key === "ArrowLeft") go(-1);
+  };
+  const draw = () => {
+    const it = list[i];
+    back.innerHTML = `<figure class="zoom-fig"><img src="${esc(it.src)}" alt="${esc(it.label || "")}" referrerpolicy="no-referrer"/>
+      <figcaption>${esc(it.label || "")}${list.length > 1 ? ` <span class="muted">(${i + 1} / ${list.length})</span>` : ""}</figcaption></figure>
+      <button class="zoom-btn zoom-close" aria-label="Fermer">✕</button>
+      ${list.length > 1 ? `<button class="zoom-btn zoom-prev" aria-label="Photo précédente">‹</button><button class="zoom-btn zoom-next" aria-label="Photo suivante">›</button>` : ""}`;
+    $(".zoom-close", back).onclick = close;
+    if (list.length > 1) {
+      $(".zoom-prev", back).onclick = () => go(-1);
+      $(".zoom-next", back).onclick = () => go(1);
+    }
+    $(".zoom-close", back).focus();
+  };
+  back.onclick = (e) => e.target === back && close();
+  window.addEventListener("keydown", onKey, true);
+  draw();
+}
+
 // ---------------- Photos retouchées par l'IA, à vérifier ----------------
 // Annonces en ligne dont la photo principale a été retouchée : on la retire (la photo suivante devient la principale),
 // on la remplace par une photo de la galerie, ou on la garde. Modification de l'annonce, sans republier.
@@ -505,7 +547,7 @@ async function ironedPanel(box) {
             <button class="btn ghost small" data-a="keep" title="La retouche convient : ne plus la proposer ici">Elle est bien</button></div></div>
         <div class="row" style="gap:6px;margin-top:8px;flex-wrap:nowrap;overflow-x:auto">${it.photos
           .map(
-            (p, i) => `<figure style="margin:0;flex:0 0 72px"><img src="${esc(p.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:72px;aspect-ratio:3/4;object-fit:cover;border-radius:6px;display:block;${i ? "" : "outline:2px solid var(--bad);outline-offset:1px"}"/>
+            (p, i) => `<figure style="margin:0;flex:0 0 72px"><button type="button" class="zoomable" data-zi="${i}" aria-label="Agrandir la photo ${i + 1}"><img src="${esc(p.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:72px;aspect-ratio:3/4;object-fit:cover;border-radius:6px;display:block;${i ? "" : "outline:2px solid var(--bad);outline-offset:1px"}"/></button>
             <figcaption class="muted small" style="font-size:11px">${i ? `photo ${i + 1}` : "IA"}</figcaption></figure>`,
           )
           .join("")}</div></div>`,
@@ -514,6 +556,9 @@ async function ironedPanel(box) {
   for (const row of $$("[data-ir]", box)) {
     const id = row.dataset.ir;
     const done = (r) => r !== undefined && ironedPanel(box);
+    const it = list.find((x) => x.id === id);
+    const gallery = it.photos.map((p, i) => ({ src: p.full || p.thumb, label: i ? `Photo ${i + 1}` : "Photo principale (générée par l'IA)" }));
+    for (const b of $$("[data-zi]", row)) b.onclick = () => zoom(gallery, Number(b.dataset.zi));
     $("[data-a=remove]", row).onclick = async (e) => {
       if (!confirm("Retirer la photo générée par l'IA de cette annonce ? La photo suivante deviendra la principale.")) return;
       done(await busy(e.target, () => bg("retouchRemoveMain", id), "Photo IA retirée de l'annonce."));
@@ -626,15 +671,23 @@ async function editRepostEntry(id, redraw) {
   const drawRetouch = () => {
     const el = $(".rq-retouch", box);
     const fits = retouch && retouch.photoId === target();
-    const src = data.photos.find((p) => p.id === target())?.thumb || "";
-    const fig = (s, l) => `<figure style="margin:0;flex:1;min-width:0;max-width:240px"><img src="${esc(s)}" alt="${l}" referrerpolicy="no-referrer" style="width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:8px;display:block"/><figcaption class="muted small" style="margin-top:4px">${l}</figcaption></figure>`;
+    const photo = data.photos.find((p) => p.id === target());
+    const src = photo?.thumb || "";
+    const fig = (s, l, k) => `<figure style="margin:0;flex:1;min-width:0;max-width:240px"><button type="button" class="zoomable" data-zk="${k}" aria-label="Agrandir : ${l}"><img src="${esc(s)}" alt="${l}" referrerpolicy="no-referrer" style="width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:8px;display:block"/></button><figcaption class="muted small" style="margin-top:4px">${l} · cliquer pour agrandir</figcaption></figure>`;
     el.innerHTML = fits
-      ? `<div class="row" style="gap:10px;align-items:flex-start;flex-wrap:nowrap">${fig(src, "Originale")}${fig(retouch.after, retouch.validated ? "Version validée" : "Version repassée, à vérifier")}</div>
+      ? `<div class="row" style="gap:10px;align-items:flex-start;flex-wrap:nowrap">${fig(src, "Originale", 0)}${fig(retouch.after, retouch.validated ? "Version validée" : "Version repassée, à vérifier", 1)}</div>
          <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">
            ${retouch.validated ? `<span class="small" style="align-self:center">Validée : elle passera en premier à la republication.</span>` : `<button class="btn primary small" data-rt="accept">Utiliser cette version</button>`}
            <button class="btn small" data-rt="again">Régénérer</button>
            <button class="btn ghost small" data-rt="discard">Ne pas retoucher</button></div>`
       : `<button class="btn small" data-rt="gen">Générer la version repassée de la photo principale</button>`;
+    if (fits) {
+      const pair = [
+        { src: photo?.full || src, label: "Originale" },
+        { src: retouch.after, label: retouch.validated ? "Version validée" : "Version repassée, à vérifier" },
+      ];
+      for (const b of $$("[data-zk]", el)) b.onclick = () => zoom(pair, Number(b.dataset.zk));
+    }
     const act = async (btn, fn) => {
       const r = await busy(btn, fn, "");
       if (r !== undefined) drawRetouch();

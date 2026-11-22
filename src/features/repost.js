@@ -223,6 +223,7 @@ export async function queueEntry(uid, id) {
   const photos = (details.photos || []).map((p) => ({
     id: String(p.id),
     thumb: p.thumbnails?.find((t) => t.type === "thumb310x430")?.url || p.url || p.full_size_url,
+    full: p.full_size_url || p.url || "",
   }));
   return { entry, photos, price: Number(details.price?.amount ?? details.price) || null, title: details.title };
 }
