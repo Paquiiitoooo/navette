@@ -1,7 +1,8 @@
 // Republication automatique : recrée l'annonce (nouvelles photos envoyées, même contenu, ou texte réécrit par l'IA si l'option est active)
 // puis supprime l'ancienne, ce qui la remet en tête des résultats de recherche.
 import { call, toDataUrl, photoUrls } from "../lib/vinted.js";
-import { getAcc, setAcc, getConfig, log } from "../lib/storage.js";
+import { getAcc, setAcc, getConfig, getSettings, log } from "../lib/storage.js";
+import { humanDelay } from "../lib/util.js";
 import { getItems, isActive, postedAt, remapItemId, setMeta, syncWardrobe } from "./items.js";
 import { saveBackup } from "./backup.js";
 import { rewriteListing, foldedPhoto } from "../lib/ai.js";
@@ -43,7 +44,56 @@ async function foldedFirst(uid, details, photos) {
 
 const attrTitle = (d, code) => (d.item_attributes || []).find((a) => a.code === code)?.title || "";
 
+// Ligne de référence (SKU) d'une description : « Réf. : DEP12 » écrit par Navette, ou « SKU : … » / « Ref : … » à la main.
+const SKU_RE = /^[ \t]*(?:réf\.?|ref\.?|sku)[ \t]*:[ \t]*\S.*$/im;
+export const skuLine = (desc = "") => String(desc).match(SKU_RE)?.[0].trim() || "";
+
+/** Remet la ligne SKU à la fin de la description si elle n'y est plus (réécriture IA, modification à la main…). */
+export function withSkuLine(desc, line) {
+  const text = String(desc || "").trimEnd();
+  if (!line || skuLine(text)) return text;
+  return `${text}\n\n${line}`;
+}
+
+// Référence de l'annonce : dans sa description, sinon celle notée par Navette à la création.
+async function skuOf(uid, itemId, details) {
+  const line = skuLine(details.description);
+  if (line) return line;
+  const sku = (await getAcc(uid, "itemMeta", {}))[itemId]?.sku;
+  return sku ? `Réf. : ${sku}` : "";
+}
+
+/**
+ * Annonces en ligne dont la description a perdu sa référence, alors que Navette la connaît (notée à la création).
+ * dryRun : liste seulement ; sinon remet « Réf. : … » à la fin de chaque description, sans republier.
+ */
+export async function restoreSkus(uid, { dryRun = true } = {}) {
+  const meta = await getAcc(uid, "itemMeta", {});
+  const items = (await getItems(uid)).filter((it) => meta[it.id]?.sku);
+  const { delayMin, delayMax } = await getSettings();
+  const missing = [];
+  for (const it of items) {
+    const d = await call(uid, "itemDetails", it.id).catch(() => null);
+    if (!d || skuLine(d.description)) continue;
+    missing.push({ id: String(it.id), title: d.title, sku: meta[it.id].sku, description: d.description });
+  }
+  if (dryRun) return missing.map(({ id, title, sku }) => ({ id, title, sku }));
+  let done = 0;
+  for (const [k, m] of missing.entries()) {
+    if (k) await humanDelay(delayMin, delayMax);
+    try {
+      await call(uid, "updateItem", m.id, { description: withSkuLine(m.description, `Réf. : ${m.sku}`) });
+      done++;
+    } catch (e) {
+      await log(uid, "Republication", `Référence non remise sur « ${m.title} » : ${e.message}`, "error");
+    }
+  }
+  if (done) await log(uid, "Republication", `Référence remise dans la description de ${done} annonce${done > 1 ? "s" : ""}`);
+  return { done, total: missing.length };
+}
+
 // Nouveau titre et nouvelle description par l'IA. En cas d'échec, l'annonce est republiée telle quelle.
+// La ligne SKU de l'ancienne description est toujours recopiée à la fin de la nouvelle.
 async function rewritten(uid, details) {
   try {
     const style = await styleExamples(uid).catch(() => []);
@@ -58,7 +108,7 @@ async function rewritten(uid, details) {
       },
       style,
     });
-    return { ...details, title: r.title, description: r.description };
+    return { ...details, title: r.title, description: withSkuLine(r.description, await skuOf(uid, details.id, details)) };
   } catch (e) {
     await log(uid, "Republication", `Réécriture impossible pour « ${details.title} » (${e.message}) : republiée telle quelle.`, "error");
     return details;
@@ -106,9 +156,10 @@ export async function repostItem(uid, itemId, { price, rewrite, firstPhotoId, ir
   await saveBackup(uid, itemId, details);
 
   // On crée d'abord la nouvelle annonce, on ne supprime l'ancienne qu'en cas de succès.
-  const src = rewrite ? await rewritten(uid, details) : details;
+  const base = { ...details, description: withSkuLine(details.description, await skuOf(uid, itemId, details)) };
+  const src = rewrite ? await rewritten(uid, base) : base;
   const created = await call(uid, "createItem", src, photos, price);
-  created.rewritten = src !== details;
+  created.rewritten = src !== base;
   created.folded = folded;
   created.ironed = ironed;
   if (ironed || alreadyIroned) await markIroned(uid, created.id, itemId);

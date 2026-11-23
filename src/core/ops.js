@@ -33,6 +33,7 @@ export function accountOps(uid) {
     repostDequeue: (id) => repost.dequeue(uid, id),
     repostQueueEntry: (id) => repost.queueEntry(uid, id),
     repostEditQueued: (id, patch) => repost.editQueued(uid, id, patch),
+    restoreSkus: (dryRun) => repost.restoreSkus(uid, { dryRun }),
     retouchPreview: (id, photoId) => retouch.preview(uid, id, photoId),
     retouchCurrent: (id) => retouch.current(uid, id),
     retouchAccept: (id) => retouch.accept(uid, id),

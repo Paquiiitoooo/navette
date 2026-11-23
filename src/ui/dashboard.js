@@ -335,6 +335,7 @@ async function itemsView(root) {
   root.innerHTML = `<div class="page-head"><div><h1>Annonces</h1>
       <p class="lede" style="margin:0">${items.length} annonces en ligne. Réglez ici le stock, le prix plancher accepté en négociation et les exclusions.</p></div>
       <div class="row"><button class="btn primary" id="review-prices" title="Compare chaque prix aux ventes réelles d'articles semblables, sans IA">Réviser les prix</button>
+      <button class="btn" id="restore-skus" title="Remet « Réf. : … » dans la description des annonces qui l'ont perdu, sans republier">Remettre les SKU</button>
       <button class="btn" id="refresh">Synchroniser avec Vinted</button></div></div>
     <div id="price-review"></div>
     <div id="ironed-panel"></div>
@@ -387,6 +388,15 @@ async function itemsView(root) {
     updateCount();
   };
   $$(".sel", root).forEach((c) => (c.onchange = updateCount));
+  $("#restore-skus").onclick = async (e) => {
+    const list = await busy(e.target, () => bg("restoreSkus", true), "");
+    if (!list) return;
+    if (!list.length) return toast("Toutes les annonces dont Navette connaît le SKU l'ont bien dans leur description.");
+    const names = list.slice(0, 12).map((m) => `• ${m.title} (${m.sku})`).join("\n");
+    if (!confirm(`${list.length} annonce${list.length > 1 ? "s ont" : " a"} perdu leur SKU :\n${names}${list.length > 12 ? "\n…" : ""}\n\nRemettre « Réf. : … » à la fin de leur description ? (sans republier)`)) return;
+    const r = await busy(e.target, () => bg("restoreSkus", false), "");
+    if (r) toast(`SKU remis sur ${r.done} annonce${r.done > 1 ? "s" : ""} sur ${r.total}.`, 6000);
+  };
   $("#refresh").onclick = (e) => busy(e.target, () => bg("items", true), "Annonces synchronisées.").then(() => itemsView(root));
   $("#review-prices").onclick = () => priceReview($("#price-review"), items.filter((it) => !it.is_reserved), () => itemsView(root));
 
