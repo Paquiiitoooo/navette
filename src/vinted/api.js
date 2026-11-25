@@ -364,14 +364,31 @@ export function createClient(transport) {
 
   // ---------- Commandes, expéditions ----------
 
+  // Commandes : depuis novembre 2026, sur la passerelle api.<domaine> (service escrow-orders) ; l'ancienne route
+  // /my_orders répond 404. Même forme de réponse ({ my_orders, pagination }), mais sans item_id (voir sales.js).
   async function myOrders(type = "sold", maxPages = 20) {
-    const out = [];
-    for (let page = 1; page <= maxPages; page++) {
-      const data = await api.get(ROUTES.myOrders(type, page, 100));
-      out.push(...(data.my_orders || []));
-      if ((data.pagination?.total_pages ?? 1) <= page) break;
+    const pages = async (get) => {
+      const out = [];
+      for (let page = 1; page <= maxPages; page++) {
+        const data = await get(page);
+        out.push(...(data.my_orders || []));
+        if ((data.pagination?.total_pages ?? 1) <= page) break;
+      }
+      return out;
+    };
+    if (transport.gateway) {
+      try {
+        return await pages((page) => transport.gateway("GET", `/escrow-orders/api/v2/current-user/escrow-orders?page=${page}&per_page=100&type=${type}`));
+      } catch (e) {
+        if (e.status === 401 || e.status === 429) throw e;
+        try {
+          return await pages((page) => api.get(ROUTES.myOrders(type, page, 100)));
+        } catch {
+          throw e; // l'ancienne route a disparu : on signale l'erreur de la nouvelle
+        }
+      }
     }
-    return out;
+    return pages((page) => api.get(ROUTES.myOrders(type, page, 100)));
   }
 
   async function transaction(id) {

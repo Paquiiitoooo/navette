@@ -7,6 +7,21 @@ import { restore } from "./backup.js";
 import { trackAb } from "./favourites.js";
 import { syncWardrobe } from "./items.js";
 
+// La nouvelle liste des commandes répond en anglais quelle que soit la langue demandée (novembre 2026) : on remet
+// les statuts connus en français, pour l'affichage et pour les règles d'envoi ci-dessous. Inconnu : laissé tel quel.
+const STATUS_FR = [
+  [/shipping label sent to seller/i, "Bordereau envoyé au vendeur"],
+  [/label.*(not|yet).*(generated|ready)|waiting for (the )?label/i, "Bordereau en attente"],
+  [/ready for pick-?up|pick-?up point/i, "Colis disponible au point relais"],
+  [/shipped and on its way|order shipped|in transit|on its way/i, "Commande expédiée et en cours d'acheminement !"],
+  [/delivered/i, "Colis livré"],
+  [/completed successfully|buyer accepted/i, "Commande finalisée : l'acheteur a accepté l'article"],
+  [/cancel+ed.*refund/i, "Annulée, remboursement effectué"],
+  [/cancel+ed/i, "Annulée"],
+  [/payment (successful|completed)|paid/i, "Payée, bordereau à venir"],
+];
+export const statusFr = (s = "") => STATUS_FR.find(([re]) => re.test(s))?.[1] || s;
+
 export function normalizeOrder(o, type) {
   return {
     tid: String(o.transaction_id ?? o.id),
@@ -16,7 +31,8 @@ export function normalizeOrder(o, type) {
     amount: Number(o.price?.amount ?? o.price ?? 0),
     currency: o.price?.currency_code || "EUR",
     date: o.date || o.created_at || o.updated_at,
-    status: o.status || o.transaction_user_status || "",
+    status: statusFr(o.status || o.transaction_user_status || ""),
+    userStatus: o.transaction_user_status || null, // needs_action, waiting, completed, failed
     photo: orderPhoto(o) || null,
     type,
   };
@@ -65,9 +81,34 @@ function partition(all, hiddenIds) {
   return { sold: all.filter((o) => !hidden.has(o.tid)), hiddenSold: all.filter((o) => hidden.has(o.tid)) };
 }
 
+// La liste des commandes ne donne plus l'article vendu (novembre 2026) : on le lit dans le détail de la transaction,
+// une seule fois par vente (15 au plus par synchronisation), et on le garde pour les fois suivantes.
+async function fillItemIds(uid, orders) {
+  const known = await getAcc(uid, "orderItemIds", {});
+  let fetched = 0;
+  let changed = false;
+  for (const o of orders) {
+    if (o.itemId) continue;
+    if (known[o.tid]) {
+      o.itemId = known[o.tid];
+      continue;
+    }
+    if (fetched >= 15) continue;
+    fetched++;
+    const t = await call(uid, "transaction", o.tid).catch(() => null);
+    const id = t?.item_id ?? t?.order?.items?.[0]?.item_id ?? t?.order?.items?.[0]?.id ?? null;
+    if (id) {
+      o.itemId = known[o.tid] = id;
+      changed = true;
+    }
+  }
+  if (changed) await setAcc(uid, "orderItemIds", known);
+}
+
 export async function syncOrders(uid) {
   const [sold, purchased] = await Promise.all([call(uid, "myOrders", "sold"), call(uid, "myOrders", "purchased")]);
   const all = sold.map((o) => normalizeOrder(o, "sold"));
+  await fillItemIds(uid, all).catch(() => {});
   await fillPhotos(uid, all).catch(() => {});
   const orders = {
     ...partition(all, await getAcc(uid, "hiddenSales", [])),
@@ -92,7 +133,7 @@ export async function setSalesHidden(uid, tids, hide = true) {
 
 // « À envoyer », « Envoie le colis avant… » ne veulent pas dire que le colis est parti : on les exclut.
 const NOT_YET = /à envoyer|a envoyer|envoyer avant|envoie le colis|to ship|not shipped|bordereau|en attente/i;
-const isShipped = (status) => !NOT_YET.test(status) && /expédié|envoyé|shipped|en transit|en cours de livraison|livré|delivered|en route/i.test(status);
+const isShipped = (status) => !NOT_YET.test(status) && /expédié|envoyé|shipped|en transit|en cours de livraison|livré|delivered|en route|point relais|pick-?up/i.test(status);
 const isCompleted = (status) => /terminée?|completed|finalisée?|reçu/i.test(status);
 const HOUR = 3600000;
 

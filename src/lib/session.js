@@ -276,12 +276,16 @@ async function download(uid, url) {
   return { status: res.status, contentType: res.headers.get("content-type") || "", base64: btoa(bin) };
 }
 
+// Langue des réponses de la passerelle (statuts des commandes…), d'après le site du compte.
+const LANGS = { fr: "fr-FR,fr", be: "fr-BE,fr", lu: "fr-LU,fr", es: "es-ES,es", it: "it-IT,it", de: "de-DE,de", at: "de-AT,de", nl: "nl-NL,nl", pt: "pt-PT,pt", pl: "pl-PL,pl", cz: "cs-CZ,cs", lt: "lt-LT,lt" };
+const langOf = (domain = "") => LANGS[String(domain).split(".").pop()] || "en";
+
 // Service de suggestions du formulaire de mise en ligne (prix, articles vendus), hébergé sur api.<domaine>.
 // Passerelle api.<domaine> du site (messagerie, suggestions du formulaire…), avec les cookies du compte.
 async function gateway(uid, method, path, body) {
   const acc = await getAccount(uid);
   const url = `https://api.${baseDomain(acc.domain)}${path}`;
-  const init = { method, headers: { "content-type": "application/json", accept: "application/json", platform: "web", "x-next-app": "marketplace-web" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
+  const init = { method, headers: { "content-type": "application/json", accept: "application/json", "accept-language": langOf(acc.domain), platform: "web", "x-next-app": "marketplace-web" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
   const res = (await isBrowserAccount(acc)) ? await fetch(url, { ...init, credentials: "include" }) : await fetch(markUrl(acc, url), { ...init, credentials: "omit" });
   const text = await res.text();
   if (!res.ok) throw new VintedError(res.status, text.slice(0, 200), path);
