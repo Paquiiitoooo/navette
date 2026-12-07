@@ -68,11 +68,12 @@ export function vintedCheckBanner(check) {
   const at = new Date(check.at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
   return `<div class="vcheck" role="alert">
     <b>Publications en pause : Vinted demande une vérification anti-robot (depuis ${at}).</b>
-    <p>Navette ne contourne pas ces vérifications, et insister aggraverait le blocage. Pour reprendre :</p>
-    <ol><li>Ouvrez vinted.fr dans votre navigateur, connecté à ce compte, et faites la vérification si elle s'affiche.</li>
-      <li>Attendez quelques minutes, puis cliquez sur « Reprendre ».</li></ol>
-    <p class="muted small">Si le compte tourne « dans le cloud », Vinted voit le serveur et non votre navigateur : la vérification peut revenir. Dans ce cas, espacez les publications (une toutes les 30 à 45 minutes) ou ramenez le compte sur cet ordinateur.</p>
-    <button class="btn primary small" data-vcheck-resume>Reprendre</button></div>`;
+    <p>La vérification ne s'affiche pas sur vinted.fr : Vinted l'a demandée aux envois de Navette, en arrière-plan. Navette ne la contourne pas, c'est à vous de la faire :</p>
+    <ol>${check.url ? `<li>Cliquez sur « Faire la vérification » : la page de Vinted s'ouvre dans un nouvel onglet. Faites ce qu'elle demande (glisser, cocher…), puis fermez-la.</li>` : `<li>Ouvrez vinted.fr dans ce navigateur, connecté à ce compte, et faites la vérification si elle s'affiche.</li>`}
+      <li>Cliquez sur « Reprendre ».</li></ol>
+    <p class="muted small">Pour qu'elle revienne moins souvent : une publication toutes les 30 à 45 minutes, 5 ou 6 par jour, republications comprises. Si le compte tourne dans le cloud, la vérification vise le serveur et ne peut pas être faite depuis votre navigateur : ramenez-le sur cet ordinateur.</p>
+    <div class="row" style="gap:8px">${check.url ? `<a class="btn primary small" href="${esc(check.url)}" target="_blank" rel="noopener noreferrer">Faire la vérification</a>` : ""}
+      <button class="btn ${check.url ? "" : "primary "}small" data-vcheck-resume>Reprendre</button></div></div>`;
 }
 
 export const monthName = (d = new Date()) => d.toLocaleString("fr-FR", { month: "long" });

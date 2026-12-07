@@ -158,7 +158,7 @@ async function publishOne(uid, entry, cfg) {
     // Vérification anti-robot : l'annonce reste en attente (rien à corriger dans l'annonce) et tout s'arrête.
     if (check.isCaptcha(e)) {
       await patch({ status: "queued", error: null });
-      await check.block(uid, "Publication");
+      await check.block(uid, "Publication", e);
       return;
     }
     // Refus pour la taille : on note la taille réellement envoyée, pour distinguer « pas de taille » de « taille refusée ».

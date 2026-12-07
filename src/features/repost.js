@@ -327,7 +327,7 @@ export async function runQueue(uid) {
     // Vérification anti-robot : l'annonce reprend sa place, tout s'arrête jusqu'à « Reprendre ».
     if (check.isCaptcha(e)) {
       await setAcc(uid, QUEUE, [entry, ...(await getAcc(uid, QUEUE, []))]);
-      await check.block(uid, "Republication");
+      await check.block(uid, "Republication", e);
       return;
     }
     await log(uid, "Republication", `Échec sur « ${entry.title} » : ${e.message}`, "error");

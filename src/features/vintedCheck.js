@@ -9,6 +9,18 @@ const AUTO_RETRY = 6 * 3600000; // un seul nouvel essai automatique au bout de 6
 
 export const isCaptcha = (e) => e?.status === 403 && /captcha-delivery|datadome|captcha/i.test(`${e.message} ${typeof e.body === "string" ? e.body : JSON.stringify(e.body || "")}`);
 
+// Page de vérification que Vinted a demandée (hébergée par DataDome). Seule cette adresse est gardée et proposée :
+// le vendeur l'ouvre et fait lui-même la vérification ; elle vaut ensuite pour tout vinted.fr dans son navigateur.
+export function captchaUrl(e) {
+  const raw = (e?.body && typeof e.body === "object" ? e.body.url : "") || `${e?.message || ""}`.match(/https:\/\/geo\.captcha-delivery\.com\/captcha\/\?[^"\s]+/)?.[0] || "";
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" && u.hostname === "geo.captcha-delivery.com" ? u.href : "";
+  } catch {
+    return "";
+  }
+}
+
 export const MESSAGE =
   "Vinted a demandé une vérification anti-robot (captcha) au lieu d'accepter l'annonce. Navette s'est arrêtée pour ne pas aggraver le blocage.";
 
@@ -24,9 +36,9 @@ export async function blocked(uid) {
 }
 
 /** À appeler quand Vinted a répondu par une vérification : met en pause publications et republications. */
-export async function block(uid, where) {
+export async function block(uid, where, error) {
   const prev = await getAcc(uid, KEY, null);
-  await setAcc(uid, KEY, { at: Date.now(), where, retried: false });
+  await setAcc(uid, KEY, { at: Date.now(), where, retried: false, url: captchaUrl(error) || prev?.url || "" });
   if (!prev || prev.retried) await log(uid, where, `${MESSAGE} Ouvrez Vinted dans votre navigateur, puis cliquez sur « Reprendre » dans Navette.`, "warn");
 }
 
