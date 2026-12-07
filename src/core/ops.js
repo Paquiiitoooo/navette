@@ -13,6 +13,7 @@ import * as expenses from "../features/expenses.js";
 import * as activities from "../features/activities.js";
 import * as creator from "../features/creator.js";
 import * as publishQueue from "../features/publishQueue.js";
+import * as vintedCheck from "../features/vintedCheck.js";
 import { syncWardrobe, getItems } from "../features/items.js";
 import { JOBS } from "./scheduler.js";
 
@@ -110,6 +111,12 @@ export function accountOps(uid) {
     queueRemove: (id) => publishQueue.remove(uid, id),
     queueMove: (id, dir) => publishQueue.move(uid, id, dir),
     queueRetry: (id) => publishQueue.retry(uid, id),
+    vintedCheckResume: async () => {
+      await vintedCheck.resume(uid);
+      // Les annonces arrêtées par la vérification avant ce correctif repartent aussi.
+      await updateAcc(uid, "publishQueue", [], (q) => q.map((e) => (e.status === "error" && /captcha/i.test(e.error || "") ? { ...e, status: "queued", error: null } : e)));
+      return true;
+    },
     queueSizes: (id) => publishQueue.sizesFor(uid, id),
     queueSetSize: (id, sizeId) => publishQueue.setSize(uid, id, sizeId),
     queuePublishNow: (id) => publishQueue.publishNow(uid, id),

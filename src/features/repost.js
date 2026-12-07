@@ -8,6 +8,7 @@ import { saveBackup } from "./backup.js";
 import { rewriteListing, foldedPhoto } from "../lib/ai.js";
 import { isIroned, markIroned } from "../lib/iron.js";
 import * as retouch from "./retouch.js";
+import * as check from "./vintedCheck.js";
 import { styleExamples } from "./creator.js";
 
 // Photo principale selon le vêtement : hauts (pas les blousons, doudounes, manteaux) → la photo pliée, bien à plat ;
@@ -250,7 +251,7 @@ export async function queueState(uid) {
   const queue = await getAcc(uid, QUEUE, []);
   const { nextAt = 0 } = await getAcc(uid, QSTATE, {});
   const last = await getAcc(uid, "lastListingAt", 0);
-  return { queue, nextAt: queue.length ? Math.max(nextAt, last + MIN_GAP, Date.now()) : null, queueMinutes: cfg.queueMinutes };
+  return { queue, nextAt: queue.length ? Math.max(nextAt, last + MIN_GAP, Date.now()) : null, queueMinutes: cfg.queueMinutes, check: await check.state(uid) };
 }
 
 export async function enqueue(uid, ids, source = "") {
@@ -309,6 +310,7 @@ export async function clearQueue(uid) {
 export async function runQueue(uid) {
   const queue = await getAcc(uid, QUEUE, []);
   if (!queue.length) return;
+  if (await check.blocked(uid)) return;
   const st = await getAcc(uid, QSTATE, { nextAt: 0 });
   if (Date.now() < st.nextAt) return;
   if (Date.now() - (await getAcc(uid, "lastListingAt", 0)) < MIN_GAP) return;
@@ -322,6 +324,12 @@ export async function runQueue(uid) {
     await setAcc(uid, QSTATE, { nextAt: Date.now() + nextDelay(cfg.queueMinutes) });
     await syncWardrobe(uid);
   } catch (e) {
+    // Vérification anti-robot : l'annonce reprend sa place, tout s'arrête jusqu'à « Reprendre ».
+    if (check.isCaptcha(e)) {
+      await setAcc(uid, QUEUE, [entry, ...(await getAcc(uid, QUEUE, []))]);
+      await check.block(uid, "Republication");
+      return;
+    }
     await log(uid, "Republication", `Échec sur « ${entry.title} » : ${e.message}`, "error");
     if (e.status === 429) {
       // Limite de débit : l'annonce reprend sa place, nouvel essai dans 30 minutes.

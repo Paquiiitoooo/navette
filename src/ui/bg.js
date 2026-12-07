@@ -62,6 +62,19 @@ export const fmtDate = (t) => (t ? new Date(t).toLocaleString("fr-FR", { dateSty
 export const toggle = (attrs, checked, label = "") =>
   `<label class="toggle"><input type="checkbox" ${attrs} ${checked ? "checked" : ""}/><span class="track"></span>${label ? `<span>${label}</span>` : ""}</label>`;
 
+// Bandeau commun aux files de publication et de republication quand Vinted a demandé une vérification anti-robot.
+export function vintedCheckBanner(check) {
+  if (!check) return "";
+  const at = new Date(check.at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  return `<div class="vcheck" role="alert">
+    <b>Publications en pause : Vinted demande une vérification anti-robot (depuis ${at}).</b>
+    <p>Navette ne contourne pas ces vérifications, et insister aggraverait le blocage. Pour reprendre :</p>
+    <ol><li>Ouvrez vinted.fr dans votre navigateur, connecté à ce compte, et faites la vérification si elle s'affiche.</li>
+      <li>Attendez quelques minutes, puis cliquez sur « Reprendre ».</li></ol>
+    <p class="muted small">Si le compte tourne « dans le cloud », Vinted voit le serveur et non votre navigateur : la vérification peut revenir. Dans ce cas, espacez les publications (une toutes les 30 à 45 minutes) ou ramenez le compte sur cet ordinateur.</p>
+    <button class="btn primary small" data-vcheck-resume>Reprendre</button></div>`;
+}
+
 export const monthName = (d = new Date()) => d.toLocaleString("fr-FR", { month: "long" });
 
 export function relTime(t) {

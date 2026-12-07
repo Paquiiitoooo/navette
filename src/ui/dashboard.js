@@ -1,4 +1,4 @@
-import { bg, esc, eur, fmtDate, relTime, monthName, toggle, $, $$, toast, busy, IS_WEB } from "./bg.js";
+import { bg, esc, eur, fmtDate, relTime, monthName, toggle, $, $$, toast, busy, IS_WEB, vintedCheckBanner } from "./bg.js";
 import { logout } from "./web-bridge.js";
 import { messagingView, templatesView, backupsView, salesView, financeView } from "./views.js";
 import { icon } from "./icons.js";
@@ -609,6 +609,7 @@ function repostQueueView(box, st) {
       <div><h2 style="margin:0">File de republication</h2>
         <p class="muted small" style="margin:4px 0 0">${n} annonce${n > 1 ? "s" : ""} en attente. Une republication toutes les ${st.queueMinutes} minutes environ (délai varié au hasard)${at ? `, prochaine vers ${at}` : ""}.</p></div>
       <button class="btn" id="rq-clear">Vider la file</button></div>
+    ${vintedCheckBanner(st.check)}
     <ol class="small" style="margin:10px 0 0;padding-left:20px">${st.queue
       .map((e) => {
         const tags = [e.firstPhotoId && "photo principale choisie", e.ironed && "version repassée validée", e.price && `${e.price} €`].filter(Boolean).join(" · ");
@@ -623,6 +624,8 @@ function repostQueueView(box, st) {
     if (!confirm("Retirer toutes les annonces de la file de republication ?")) return;
     redraw(await busy(e.target, () => bg("repostClearQueue")));
   };
+  const resumeBtn = $("[data-vcheck-resume]", box);
+  if (resumeBtn) resumeBtn.onclick = async (e) => (await busy(e.target, () => bg("vintedCheckResume"), "Publications et republications reprises.")) && redraw(await bg("repostQueue"));
   for (const li of $$("li[data-rq]", box)) {
     $(".rq-del", li).onclick = async (e) => redraw(await busy(e.target, () => bg("repostDequeue", li.dataset.rq)));
     $(".rq-edit", li).onclick = () => editRepostEntry(li.dataset.rq, redraw);

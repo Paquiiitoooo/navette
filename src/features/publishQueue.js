@@ -4,6 +4,7 @@
 import { getAcc, setAcc, updateAcc, getConfig, log } from "../lib/storage.js";
 import { uuid } from "../lib/util.js";
 import { publishListing, catalogDetails } from "./creator.js";
+import * as check from "./vintedCheck.js";
 
 const INDEX = "publishQueue"; // entrées légères : titre, SKU, prix, miniature, état
 const STATE = "publishState"; // { day, count, nextAt }
@@ -51,7 +52,7 @@ export async function state(uid) {
   // Les annonces publiées restent visibles quelques jours, puis disparaissent de la liste.
   const queue = (await getAcc(uid, INDEX, [])).filter((e) => e.status !== "published" || now - e.publishedAt < KEEP_DONE_DAYS * 86400000);
   const st = await todayState(uid, cfg);
-  return { queue, config: cfg, today: st.count, nextAt: st.nextAt, local: localNow(cfg.timeZone) };
+  return { queue, config: cfg, today: st.count, nextAt: st.nextAt, local: localNow(cfg.timeZone), check: await check.state(uid) };
 }
 
 export async function remove(uid, id) {
@@ -73,6 +74,7 @@ export async function move(uid, id, dir) {
 }
 
 export async function retry(uid, id) {
+  await check.resume(uid);
   await updateAcc(uid, INDEX, [], (q) => q.map((e) => (e.id === id ? { ...e, status: "queued", error: null } : e)));
   return state(uid);
 }
@@ -153,6 +155,12 @@ async function publishOne(uid, entry, cfg) {
     await chrome.storage.local.remove(`acc:${uid}:${payloadKey(entry.id)}`);
     st.count++;
   } catch (e) {
+    // Vérification anti-robot : l'annonce reste en attente (rien à corriger dans l'annonce) et tout s'arrête.
+    if (check.isCaptcha(e)) {
+      await patch({ status: "queued", error: null });
+      await check.block(uid, "Publication");
+      return;
+    }
     // Refus pour la taille : on note la taille réellement envoyée, pour distinguer « pas de taille » de « taille refusée ».
     const msg = /"size"|taille/i.test(e.message) ? `${e.message} — taille envoyée : ${payload.sizeId ? `n° ${payload.sizeId}` : "aucune"}, catégorie n° ${payload.catalogId}` : e.message;
     await patch({ status: "error", error: msg });
@@ -174,6 +182,7 @@ export async function publishNow(uid, id) {
 export async function run(uid) {
   const cfg = (await getConfig(uid)).publish;
   if (cfg.paused) return;
+  if (await check.blocked(uid)) return;
   const next = (await getAcc(uid, INDEX, [])).find((e) => e.status === "queued");
   if (!next) return;
   const st = await todayState(uid, cfg);

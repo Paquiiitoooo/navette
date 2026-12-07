@@ -607,3 +607,8 @@ tbody tr:has(input[type="checkbox"]:checked) td { background: color-mix(in srgb,
 .zoom-prev { left: 12px; top: 50%; transform: translateY(-50%); }
 .zoom-next { right: 12px; top: 50%; transform: translateY(-50%); }
 @media (max-width: 600px) { .zoom-back { padding: 56px 8px 16px; } .zoom-prev, .zoom-next { top: auto; bottom: 16px; transform: none; } }
+
+/* Vérification anti-robot de Vinted : publications en pause */
+.vcheck { margin: 12px 0; padding: 12px 14px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--line)); background: color-mix(in srgb, var(--bad) 7%, var(--surface)); font-size: 13.5px; }
+.vcheck p { margin: 6px 0; }
+.vcheck ol { margin: 4px 0 8px; padding-left: 20px; }

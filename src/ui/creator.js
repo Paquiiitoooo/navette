@@ -2,7 +2,7 @@
 // le vendeur relit, puis tout est publié sur le compte actif.
 // L'état vit dans le module : il survit aux changements d'onglet du tableau de bord, pas à la fermeture de la page.
 import qrcode from "qrcode-generator";
-import { bg, esc, eur, $, $$, toast } from "./bg.js";
+import { bg, esc, eur, $, $$, toast, vintedCheckBanner } from "./bg.js";
 
 const S = { photos: [], listings: [], phase: "photos", ref: null, style: [], acts: null, activity: null, busy: "", accountId: null, skuFromName: false };
 let seq = 0;
@@ -1031,6 +1031,7 @@ function queueSummary(st) {
   const c = st.config;
   const waiting = st.queue.filter((e) => e.status === "queued").length;
   if (c.paused) return "En pause : rien ne sera publié.";
+  if (st.check) return "En pause : Vinted demande une vérification (voir ci-dessous).";
   if (!waiting) return "Rien en attente.";
   if (st.today >= c.maxPerDay) return `Plafond du jour atteint (${c.maxPerDay}). Reprise demain à partir de ${c.startHour} h.`;
   const start = c.startHour * 60;
@@ -1233,6 +1234,7 @@ async function renderQueue() {
       <span class="spacer"></span>
       ${toggleHtml(!c.paused)}
     </div>
+    ${vintedCheckBanner(st.check)}
     <div class="queue-cfg small">
       Environ toutes les <input type="number" min="5" max="240" step="1" data-cfg="intervalMinutes" value="${c.intervalMinutes}"/> min,
       au plus <input type="number" min="1" max="100" data-cfg="maxPerDay" value="${c.maxPerDay}"/> par jour,
@@ -1268,6 +1270,18 @@ async function renderQueue() {
   const sw = $(".queue-head input[type=checkbox]", box);
   if (sw) sw.onchange = () => saveQueueCfg({ paused: !sw.checked });
   $$("[data-cfg]", box).forEach((inp) => (inp.onchange = () => saveQueueCfg({ [inp.dataset.cfg]: Number(inp.value) })));
+  const resumeBtn = $("[data-vcheck-resume]", box);
+  if (resumeBtn)
+    resumeBtn.onclick = async () => {
+      resumeBtn.disabled = true;
+      try {
+        await bg("vintedCheckResume");
+        toast("Publications et republications reprises.");
+      } catch (e) {
+        toast(e.message, 6000, "bad");
+      }
+      renderQueue();
+    };
   // Annonce refusée faute de taille : on choisit la taille ici, puis elle repart dans la file.
   $$("[data-qsize]", box).forEach(async (sel) => {
     const id = sel.closest("li").dataset.id;
