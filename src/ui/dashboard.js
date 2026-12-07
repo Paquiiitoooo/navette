@@ -181,10 +181,36 @@ function renderShell() {
 }
 
 async function startAddAccount() {
-  const settings = await bg("getSettings");
-  await bg("addAccount", settings.domain);
-  toast("Connectez-vous au compte à ajouter dans l'onglet Vinted qui vient de s'ouvrir.", 6000);
+  // Version web : seule l'extension Chrome peut lire une session Vinted. On explique comment faire au lieu de ne rien faire.
+  if (IS_WEB) return webAddAccountHelp();
+  try {
+    const settings = await bg("getSettings");
+    await bg("addAccount", settings.domain);
+    toast("Connectez-vous au compte à ajouter dans l'onglet Vinted qui vient de s'ouvrir.", 6000);
+  } catch (e) {
+    toast(e.message, 8000, "bad");
+  }
   route();
+}
+
+function webAddAccountHelp() {
+  document.querySelector(".qmodal-back")?.remove();
+  const back = document.createElement("div");
+  back.className = "qmodal-back";
+  back.innerHTML = `<div class="qmodal" role="dialog" aria-modal="true" aria-label="Ajouter un compte">
+    <div class="qm-head"><h2>Ajouter un compte</h2><button class="btn ghost small" data-close aria-label="Fermer">✕</button></div>
+    <p style="margin:0">Un compte Vinted s'ajoute depuis l'<b>extension Chrome Navette</b> : elle seule peut lire votre session Vinted. Ensuite, on l'envoie sur le serveur, et il apparaît ici.</p>
+    <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
+      <li>Dans Chrome, connectez-vous à vinted.fr avec le compte à ajouter.</li>
+      <li>Ouvrez le tableau de bord de l'extension Navette (badge « Ext »), puis <b>Réglages</b>.</li>
+      <li>Si le compte n'y est pas encore : <b>Ajouter un compte</b>. S'il y est déjà : passez à l'étape suivante.</li>
+      <li>Sur sa ligne, cliquez sur <b>« Envoyer dans le cloud »</b>, case proxy vide.</li>
+      <li>Revenez ici et rechargez la page : le compte apparaît, marqué « Serveur cloud ».</li></ol>
+    <div class="qm-foot"><span class="spacer"></span><button class="btn primary" data-close>Compris</button></div></div>`;
+  document.body.appendChild(back);
+  const close = () => back.remove();
+  back.onclick = (e) => e.target === back && close();
+  back.querySelectorAll("[data-close]").forEach((b) => (b.onclick = close));
 }
 
 // Pendant un ajout, on vérifie discrètement l'arrivée du compte : la page n'est redessinée qu'en cas de changement.
