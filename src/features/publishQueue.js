@@ -162,7 +162,8 @@ async function publishOne(uid, entry, cfg) {
       return;
     }
     // Refus pour la taille : on note la taille réellement envoyée, pour distinguer « pas de taille » de « taille refusée ».
-    const msg = /"size"|taille/i.test(e.message) ? `${e.message} — taille envoyée : ${payload.sizeId ? `n° ${payload.sizeId}` : "aucune"}, catégorie n° ${payload.catalogId}` : e.message;
+    let msg = /"size"|taille/i.test(e.message) ? `${e.message} — taille envoyée : ${payload.sizeId ? `n° ${payload.sizeId}` : "aucune"}, catégorie n° ${payload.catalogId}` : e.message;
+    if (/"color"|couleur/i.test(e.message) && (payload.colorIds || []).some(Boolean)) msg = `${e.message} — couleurs envoyées : n° ${payload.colorIds.filter(Boolean).join(", ")}`;
     await patch({ status: "error", error: msg });
     await log(uid, "Publication", `« ${entry.title} » refusée : ${msg}`, "error");
   }

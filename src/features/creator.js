@@ -197,6 +197,8 @@ export async function publishListing(uid, l) {
     package_size_id: l.packageSizeId,
     currency: "EUR",
   };
+  // Vinted refuse une annonce sans couleur : on le dit avant d'envoyer les photos, avec la marche à suivre.
+  if (!src.color_ids.length) throw new Error("Couleur manquante : cliquez sur « Modifier », choisissez au moins une couleur, enregistrez, puis « Réessayer ».");
   const item = await call(uid, "createItem", src, l.photos, l.price);
   if (item?.id) await setMeta(uid, item.id, { activity: l.activity || null, title: l.title, sku: l.sku || null });
   await log(uid, "Création", `Annonce publiée : « ${l.title} »${l.sku ? ` (${l.sku})` : ""}, ${l.price} €`);
