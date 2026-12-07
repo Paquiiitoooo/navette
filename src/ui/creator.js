@@ -1089,6 +1089,9 @@ async function editQueued(id) {
   const sizes = d.sizes || [];
   const statuses = d.statuses || [];
   const packages = d.packages || [];
+  // La liste des couleurs n'est chargée qu'au lancement d'une création : la fenêtre la charge elle-même au besoin
+  // (sans elle, pas de menu Couleurs, et Vinted refuse l'annonce).
+  if (!S.ref?.colors?.length) S.ref = { ...(S.ref || {}), ...((await bg("creatorReference").catch(() => null)) || {}) };
   const colors = S.ref?.colors || [];
   let order = p.photos.map((_, i) => i);
   let brandOptions = [];
