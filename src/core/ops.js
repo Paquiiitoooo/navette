@@ -112,6 +112,8 @@ export function accountOps(uid) {
     queueMove: (id, dir) => publishQueue.move(uid, id, dir),
     queueRetry: (id) => publishQueue.retry(uid, id),
     vintedCheckResume: async () => {
+      // Extension : reprend le cookie de validation de la vérification que le vendeur vient de faire.
+      await globalThis.navetteAdoptVerification?.(uid, true).catch(() => {});
       await vintedCheck.resume(uid);
       // Les annonces arrêtées par la vérification avant ce correctif repartent aussi.
       await updateAcc(uid, "publishQueue", [], (q) => q.map((e) => (e.status === "error" && /captcha/i.test(e.error || "") ? { ...e, status: "queued", error: null } : e)));

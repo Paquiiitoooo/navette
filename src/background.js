@@ -3,6 +3,8 @@
 // chaque opération du tableau de bord est transmise au serveur, qui exécute le même code.
 import { get, set, getSettings, log, reportError, exportAccount, importAccount, deleteAccountData } from "./lib/storage.js";
 import * as session from "./lib/session.js";
+// Vérification Vinted faite par le vendeur dans ce navigateur : reprise par les ops partagées (core/ops.js).
+globalThis.navetteAdoptVerification = (uid, force) => session.adoptVerification(uid, force);
 import { cloudFetch, cloudOp, cloudConfigured } from "./lib/cloud.js";
 import { testKey, draftListing as writeListing, groupPhotos, draftFullListing, orientPhotos, priceListing } from "./lib/ai.js";
 import { ironTest } from "./lib/iron.js";

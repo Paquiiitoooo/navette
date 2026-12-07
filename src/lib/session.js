@@ -192,7 +192,25 @@ export async function isBrowserAccount(acc) {
   return (await browserUid(acc.domain)) === String(acc.id);
 }
 
+// Cookie de validation anti-robot (DataDome) : quand le vendeur fait une vérification Vinted dans ce navigateur,
+// le nouveau cookie est posé dans Chrome, pas dans la copie de session du coffre. On le reprend du navigateur pour
+// que la vérification faite par le vendeur vaille aussi pour les envois de Navette (même appareil, même connexion).
+const DD = "datadome";
+let ddCheckedAt = 0;
+export async function adoptVerification(uid, force = false) {
+  if (!force && Date.now() - ddCheckedAt < 60000) return false;
+  ddCheckedAt = Date.now();
+  const acc = await getAccount(uid).catch(() => null);
+  if (!acc) return false;
+  const fresh = (await browserCookies(acc.domain)).find((c) => c.name === DD);
+  const current = (acc.cookies || []).find((c) => c.name === DD);
+  if (!fresh || fresh.value === current?.value) return false;
+  await patchAccount(uid, (a) => ({ cookies: [...(a.cookies || []).filter((c) => c.name !== DD), { name: DD, value: fresh.value }] }));
+  return true;
+}
+
 export async function sessionFetch(uid, path, init = {}) {
+  await adoptVerification(uid).catch(() => {});
   const acc = await getAccount(uid);
   // Compte connecté dans le navigateur : ses requêtes passent par un onglet Vinted, avec la session du navigateur.
   // Utiliser la copie du coffre en parallèle créerait deux sessions concurrentes qui se déconnectent l'une l'autre.

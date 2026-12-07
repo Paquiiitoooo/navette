@@ -70,7 +70,7 @@ export function vintedCheckBanner(check) {
     <b>Publications en pause : Vinted demande une vérification anti-robot (depuis ${at}).</b>
     <p>La vérification ne s'affiche pas sur vinted.fr : Vinted l'a demandée aux envois de Navette, en arrière-plan. Navette ne la contourne pas, c'est à vous de la faire :</p>
     <ol>${check.url ? `<li>Cliquez sur « Faire la vérification » : la page de Vinted s'ouvre dans un nouvel onglet. Faites ce qu'elle demande (glisser, cocher…), puis fermez-la.</li>` : `<li>Ouvrez vinted.fr dans ce navigateur, connecté à ce compte, et faites la vérification si elle s'affiche.</li>`}
-      <li>Cliquez sur « Reprendre ».</li></ol>
+      <li>Ouvrez ensuite une page de vinted.fr dans ce navigateur (votre profil, par exemple), puis cliquez sur « Reprendre » : Navette reprend la validation obtenue.</li></ol>
     <p class="muted small">Pour qu'elle revienne moins souvent : une publication toutes les 30 à 45 minutes, 5 ou 6 par jour, republications comprises. Si le compte tourne dans le cloud, la vérification vise le serveur et ne peut pas être faite depuis votre navigateur : ramenez-le sur cet ordinateur.</p>
     <div class="row" style="gap:8px">${check.url ? `<a class="btn primary small" href="${esc(check.url)}" target="_blank" rel="noopener noreferrer">Faire la vérification</a>` : ""}
       <button class="btn ${check.url ? "" : "primary "}small" data-vcheck-resume>Reprendre</button></div></div>`;
