@@ -193,6 +193,14 @@ export function createClient(transport) {
     };
     put("condition", src.status_id);
     put("size", src.size_id);
+    // Couleurs (une ou deux) : depuis décembre 2026, Vinted les exige aussi ici (« Le champ Couleur doit être
+    // renseigné ») ; color_ids reste envoyé à côté pour l'ancien format.
+    const colors = (src.color_ids || [src.color1_id, src.color2_id]).filter(Boolean).map(Number).slice(0, 2);
+    if (colors.length) {
+      const at = list.findIndex((a) => a.code === "color");
+      if (at >= 0) list[at] = { code: "color", ids: colors };
+      else list.push({ code: "color", ids: colors });
+    }
     return list;
   }
   const attrId = (src, code) => (src.item_attributes || []).find((a) => a.code === code)?.ids?.[0] ?? null;

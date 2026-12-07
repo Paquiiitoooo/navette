@@ -655,6 +655,8 @@ function problems(l) {
   if (!l.catalogId) p.push("catégorie");
   if ((l.sizes.length || l.sizesError) && !l.sizeId) p.push(l.sizesError && !l.sizes.length ? "taille (liste des tailles indisponible : rechoisissez la catégorie)" : "taille");
   if (!l.statusId) p.push("état");
+  // Vinted refuse désormais une annonce sans couleur (« Le champ Couleur doit être renseigné »).
+  if (!(l.colorIds || []).some(Boolean)) p.push("couleur");
   if (!(Number(l.price) > 0)) p.push("prix");
   if (!photosOf(l).length) p.push("photos");
   return p;
