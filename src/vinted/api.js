@@ -126,6 +126,9 @@ export function parseCatalogPage(html) {
   return [...out.values()];
 }
 
+// Couleurs de Vinted (id, nom), pour le cas où la liste ne peut pas être chargée.
+const COLORS_FR = [{ id: 1, title: "Noir" }, { id: 3, title: "Gris" }, { id: 12, title: "Blanc" }, { id: 20, title: "Crème" }, { id: 4, title: "Beige" }, { id: 21, title: "Abricot" }, { id: 11, title: "Orange" }, { id: 22, title: "Corail" }, { id: 7, title: "Rouge" }, { id: 23, title: "Bordeaux" }, { id: 5, title: "Fuchsia" }, { id: 24, title: "Rose" }, { id: 6, title: "Violet" }, { id: 25, title: "Lila" }, { id: 26, title: "Bleu clair" }, { id: 9, title: "Bleu" }, { id: 27, title: "Marine" }, { id: 17, title: "Turquoise" }, { id: 30, title: "Menthe" }, { id: 10, title: "Vert" }, { id: 28, title: "Vert foncé" }, { id: 16, title: "Kaki" }, { id: 2, title: "Marron" }, { id: 29, title: "Moutarde" }, { id: 8, title: "Jaune" }, { id: 13, title: "Argenté" }, { id: 14, title: "Doré" }, { id: 15, title: "Multicolore" }, { id: 32, title: "Transparence" }];
+
 export class VintedError extends Error {
   constructor(status, body, path) {
     super(`Vinted ${status} sur ${path}: ${typeof body === "string" ? body.slice(0, 200) : JSON.stringify(body).slice(0, 200)}`);
@@ -510,7 +513,12 @@ export function createClient(transport) {
   }
 
   const simple = (key) => (d) => (d[key] || []).map((x) => ({ id: x.id, title: x.title || x.name }));
-  const colors = () => firstOk(ROUTES.colors(), simple("colors"));
+  // Couleurs : liste de Vinted, ou à défaut (session expirée, route déplacée) la liste officielle relevée sur
+  // vinted.fr/api/v2/colors en décembre 2026. Sans couleur, Vinted refuse l'annonce.
+  const colors = async () => {
+    const list = await firstOk(["/colors", ...ROUTES.colors()], simple("colors")).catch(() => []);
+    return list.length ? list : COLORS_FR;
+  };
   const statuses = (catalogId) => firstOk(ROUTES.statuses(catalogId), simple("item_statuses"));
   const packageSizes = (catalogId) => firstOk(ROUTES.packageSizes(catalogId), simple("package_sizes"));
 

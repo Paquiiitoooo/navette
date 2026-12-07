@@ -32,12 +32,19 @@ async function cached(uid, key, maxAge, load) {
 
 // Catégories (feuilles), couleurs : communes à tout le formulaire. Les catégories sont indispensables.
 export async function reference(uid) {
-  return cached(uid, "creatorRef", WEEK, async () => {
+  const ref = await cached(uid, "creatorRef", WEEK, async () => {
     const catalogs = await call(uid, "catalogs");
     if (!catalogs.length) throw new Error("Vinted n'a renvoyé aucune catégorie.");
     const colors = await call(uid, "colors").catch(() => []);
     return { catalogs, colors };
   });
+  // Liste de couleurs gardée vide (chargée pendant une session expirée) : on la recharge, sinon plus aucune
+  // annonce ne peut avoir de couleur pendant une semaine.
+  if (!ref.colors?.length) {
+    ref.colors = await call(uid, "colors").catch(() => []);
+    if (ref.colors.length) await setAcc(uid, "creatorRef", { at: Date.now(), data: ref });
+  }
+  return ref;
 }
 
 // Tailles, états et formats de colis d'une catégorie.
