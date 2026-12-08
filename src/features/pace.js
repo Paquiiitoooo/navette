@@ -7,7 +7,7 @@ const LOG = "paceLog"; // [{ t, kind: "publish" | "repost" }], 48 dernières heu
 const HOUR = 3600000;
 
 export const LIMITS = {
-  window: { start: 9, end: 21 }, // heures locales du vendeur
+  // Plage horaire : celle de la file de publication (« entre … h et … h »), 9 h-21 h par défaut, modifiable.
   publish: { perDay: { warmup: 5, steady: 8 }, perHour: 3 },
   repost: { perDay: 12, gapMinutes: 120 },
 };
@@ -36,16 +36,18 @@ const at = (t) => new Date(t).toLocaleTimeString("fr-FR", { hour: "2-digit", min
 
 /** Lève une PaceError si une mise en ligne de ce type ne peut pas partir maintenant. */
 export async function guard(uid, kind) {
-  const { timeZone = "Europe/Paris" } = (await getConfig(uid)).publish;
+  const { timeZone = "Europe/Paris", startHour = 9, endHour = 21 } = (await getConfig(uid)).publish;
   const now = Date.now();
   const l = local(timeZone);
-  if (l.hour < LIMITS.window.start || l.hour >= LIMITS.window.end) {
-    const retryAt = now + minutesUntil(l, LIMITS.window.start) * 60000;
-    throw new PaceError(`Rien n'est mis en ligne entre ${LIMITS.window.end} h et ${LIMITS.window.start} h : reprise vers ${at(retryAt)}.`, retryAt);
+  // Plage qui peut passer minuit (ex. 9 h-2 h) ; début = fin : toute la journée.
+  const open = startHour === endHour || (endHour > startHour ? l.hour >= startHour && l.hour < endHour : l.hour >= startHour || l.hour < endHour);
+  if (!open) {
+    const retryAt = now + minutesUntil(l, startHour) * 60000;
+    throw new PaceError(`Rien n'est mis en ligne entre ${endHour} h et ${startHour} h (plage réglable dans la file de publication) : reprise vers ${at(retryAt)}.`, retryAt);
   }
   const log = (await getAcc(uid, LOG, [])).filter((e) => now - e.t < 48 * HOUR);
   const today = log.filter((e) => e.kind === kind && local(timeZone).day === dayOf(e.t, timeZone));
-  const nextDay = now + minutesUntil(l, LIMITS.window.start) * 60000;
+  const nextDay = now + minutesUntil(l, startHour) * 60000;
   if (kind === "publish") {
     const { phase } = await cautionPhase();
     const perDay = LIMITS.publish.perDay[phase];

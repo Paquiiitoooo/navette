@@ -905,7 +905,7 @@ function cautionNotice(c) {
     ["Demande d'évaluation", `${L.postSale.reviewDelayDays.min} jours après la vente`],
   ];
   const untilTxt = c.boosted ? new Date(c.until).toLocaleString("fr-FR", { weekday: "long", hour: "2-digit", minute: "2-digit" }) : until;
-  rows.push(["Toutes les mises en ligne", "entre 9 h et 21 h seulement ; 3 annonces par heure au plus ; une republication toutes les 2 h, 12 par jour au plus"]);
+  rows.push(["Toutes les mises en ligne", "dans la plage horaire de la file de publication (9 h-21 h conseillé, réglable dans « Créer des annonces ») ; 3 annonces par heure au plus ; une republication toutes les 2 h, 12 par jour au plus"]);
   return `<section class="panel pad section"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">
     <h2 style="margin:0">${c.phase === "warmup" ? `Rythme très prudent jusqu'${c.boosted ? "à " : "au "}${untilTxt}` : "Rythme prudent"}</h2>
     ${c.boosted ? `<button class="btn small" data-boost="off">Revenir au rythme normal</button>` : `<button class="btn small" data-boost="on" title="En cas de vérifications Vinted répétées">Rythme très prudent 48 h</button>`}</div>

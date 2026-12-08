@@ -77,7 +77,7 @@ export const CAUTION = {
     negotiation: { maxPerDay: { max: 10 } },
     priceDrop: { minAgeDays: { min: 21 }, everyDays: { min: 10 }, percent: { max: 5 }, minPercentOfOriginal: { min: 60 } },
     postSale: { reviewDelayDays: { min: 4 } },
-    publish: { intervalMinutes: { min: 40 }, maxPerDay: { max: 5 }, startHour: { min: 9 }, endHour: { max: 21 } },
+    publish: { intervalMinutes: { min: 40 }, maxPerDay: { max: 5 } },
   },
   steady: {
     settings: { delayMin: { min: 5 }, delayMax: { min: 12 } },
@@ -86,7 +86,7 @@ export const CAUTION = {
     negotiation: { maxPerDay: { max: 20 } },
     priceDrop: { minAgeDays: { min: 14 }, everyDays: { min: 7 }, percent: { max: 5 }, minPercentOfOriginal: { min: 60 } },
     postSale: { reviewDelayDays: { min: 3 } },
-    publish: { intervalMinutes: { min: 30 }, maxPerDay: { max: 8 }, startHour: { min: 9 }, endHour: { max: 21 } },
+    publish: { intervalMinutes: { min: 30 }, maxPerDay: { max: 8 } },
   },
 };
 
@@ -212,7 +212,7 @@ export const DEFAULT_CONFIG = {
   },
   // File de publication : une annonce toutes les ~intervalMinutes (irrégulier), au plus maxPerDay par jour,
   // entre startHour et endHour, à l'heure du fuseau timeZone.
-  publish: { paused: false, intervalMinutes: 30, maxPerDay: 8, startHour: 18, endHour: 23, timeZone: "Europe/Paris" },
+  publish: { paused: false, intervalMinutes: 30, maxPerDay: 8, startHour: 9, endHour: 21, timeZone: "Europe/Paris" },
   stock: { enabled: false, quantities: {} }, // { itemId: quantité restante après la vente en cours }
   labels: { autoOrder: false },
 };
