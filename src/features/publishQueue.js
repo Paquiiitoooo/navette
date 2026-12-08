@@ -155,6 +155,13 @@ async function publishOne(uid, entry, cfg) {
     await chrome.storage.local.remove(`acc:${uid}:${payloadKey(entry.id)}`);
     st.count++;
   } catch (e) {
+    // Pas maintenant (nuit, plafond du jour, 3 par heure) : l'annonce reste en attente, sans erreur.
+    if (e.pace) {
+      await patch({ status: "queued", error: null });
+      st.nextAt = e.retryAt;
+      await setAcc(uid, STATE, st);
+      return;
+    }
     // Vérification anti-robot : l'annonce reste en attente (rien à corriger dans l'annonce) et tout s'arrête.
     if (check.isCaptcha(e)) {
       await patch({ status: "queued", error: null });

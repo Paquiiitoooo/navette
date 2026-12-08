@@ -3,6 +3,7 @@
 import { call } from "../lib/vinted.js";
 import { getAcc, setAcc, getSettings, log } from "../lib/storage.js";
 import { setMeta } from "./items.js";
+import * as pace from "./pace.js";
 
 const WEEK = 7 * 86400000;
 // v2 : tailles du nouveau formulaire de Vinted (les anciennes en mémoire ne sont plus valables).
@@ -191,6 +192,7 @@ export async function nextDeposit(uid) {
 
 export async function publishListing(uid, l) {
   if (!l.photos?.length) throw new Error("Aucune photo.");
+  await pace.guard(uid, "publish"); // nuit, plafond du jour, 3 par heure : l'annonce attend son tour
   const src = {
     title: l.title,
     description: l.description,
@@ -207,6 +209,7 @@ export async function publishListing(uid, l) {
   // Vinted refuse une annonce sans couleur : on le dit avant d'envoyer les photos, avec la marche à suivre.
   if (!src.color_ids.length) throw new Error("Couleur manquante : cliquez sur « Modifier », choisissez au moins une couleur, enregistrez, puis « Réessayer ».");
   const item = await call(uid, "createItem", src, l.photos, l.price);
+  await pace.note(uid, "publish");
   if (item?.id) await setMeta(uid, item.id, { activity: l.activity || null, title: l.title, sku: l.sku || null });
   await log(uid, "Création", `Annonce publiée : « ${l.title} »${l.sku ? ` (${l.sku})` : ""}, ${l.price} €`);
   return { id: item?.id, url: item?.url || null };

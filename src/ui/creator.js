@@ -958,6 +958,12 @@ async function publishAll() {
       done++;
     } catch (e) {
       l.status = "ready";
+      // Limite de rythme (nuit, plafond du jour, 3 par heure) : on arrête le lot, les autres passeront par la file.
+      if (/Plafond du jour|cette heure-ci|Rien n'est mis en ligne/.test(e.message)) {
+        renderCard(l);
+        toast(`${e.message} Ajoutez les annonces restantes à la file : elles partiront à leur tour.`, 9000);
+        break;
+      }
       l.toCheck = [`Publication refusée par Vinted : ${e.message}`, ...l.toCheck];
     }
     renderCard(l);

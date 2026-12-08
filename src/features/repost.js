@@ -9,6 +9,7 @@ import { rewriteListing, foldedPhoto } from "../lib/ai.js";
 import { isIroned, markIroned } from "../lib/iron.js";
 import * as retouch from "./retouch.js";
 import * as check from "./vintedCheck.js";
+import * as pace from "./pace.js";
 import { styleExamples } from "./creator.js";
 
 // Photo principale selon le vêtement : hauts (pas les blousons, doudounes, manteaux) → la photo pliée, bien à plat ;
@@ -130,6 +131,7 @@ const photoList = (details) =>
  * @param {boolean} [opts.ironed]        une version repassée de cette photo a été validée dans la file
  */
 export async function repostItem(uid, itemId, { price, rewrite, firstPhotoId, ironed: useIroned } = {}) {
+  await pace.guard(uid, "repost"); // nuit, 12 par jour, 2 h entre deux republications
   const details = await call(uid, "itemDetails", itemId);
   const cfg = (await getConfig(uid)).repost;
   rewrite ??= !!cfg.rewrite;
@@ -160,6 +162,7 @@ export async function repostItem(uid, itemId, { price, rewrite, firstPhotoId, ir
   const base = { ...details, description: withSkuLine(details.description, await skuOf(uid, itemId, details)) };
   const src = rewrite ? await rewritten(uid, base) : base;
   const created = await call(uid, "createItem", src, photos, price);
+  await pace.note(uid, "repost");
   created.rewritten = src !== base;
   created.folded = folded;
   created.ironed = ironed;
@@ -324,6 +327,12 @@ export async function runQueue(uid) {
     await setAcc(uid, QSTATE, { nextAt: Date.now() + nextDelay(cfg.queueMinutes) });
     await syncWardrobe(uid);
   } catch (e) {
+    // Pas maintenant (nuit, plafond, écart de 2 h) : l'annonce reprend sa place, sans erreur.
+    if (e.pace) {
+      await setAcc(uid, QUEUE, [entry, ...(await getAcc(uid, QUEUE, []))]);
+      await setAcc(uid, QSTATE, { nextAt: e.retryAt });
+      return;
+    }
     // Vérification anti-robot : l'annonce reprend sa place, tout s'arrête jusqu'à « Reprendre ».
     if (check.isCaptcha(e)) {
       await setAcc(uid, QUEUE, [entry, ...(await getAcc(uid, QUEUE, []))]);

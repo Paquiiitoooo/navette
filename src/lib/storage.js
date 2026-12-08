@@ -77,28 +77,52 @@ export const CAUTION = {
     negotiation: { maxPerDay: { max: 10 } },
     priceDrop: { minAgeDays: { min: 21 }, everyDays: { min: 10 }, percent: { max: 5 }, minPercentOfOriginal: { min: 60 } },
     postSale: { reviewDelayDays: { min: 4 } },
-    publish: { intervalMinutes: { min: 40 }, maxPerDay: { max: 5 } },
+    publish: { intervalMinutes: { min: 40 }, maxPerDay: { max: 5 }, startHour: { min: 9 }, endHour: { max: 21 } },
   },
   steady: {
     settings: { delayMin: { min: 5 }, delayMax: { min: 12 } },
-    repost: { intervalHours: { min: 120 }, perRun: { max: 3 }, runEveryMinutes: { min: 180 }, queueMinutes: { min: 90 } },
+    repost: { intervalHours: { min: 120 }, perRun: { max: 3 }, runEveryMinutes: { min: 180 }, queueMinutes: { min: 120 } },
     favourites: { delayMinutes: { min: 15 }, maxPerDay: { max: 30 } },
     negotiation: { maxPerDay: { max: 20 } },
     priceDrop: { minAgeDays: { min: 14 }, everyDays: { min: 7 }, percent: { max: 5 }, minPercentOfOriginal: { min: 60 } },
     postSale: { reviewDelayDays: { min: 3 } },
-    publish: { intervalMinutes: { min: 30 }, maxPerDay: { max: 8 } },
+    publish: { intervalMinutes: { min: 30 }, maxPerDay: { max: 8 }, startHour: { min: 9 }, endHour: { max: 21 } },
   },
 };
 
-/** Phase du rythme prudent : { phase: "warmup" | "steady", since, until } (démarre au premier appel). */
+/**
+ * Phase du rythme prudent : { phase: "warmup" | "steady", since, until, boosted } (démarre au premier appel).
+ * « boosted » : retour au rythme très prudent pendant 48 h, après des vérifications Vinted répétées ou à la main.
+ */
 export async function cautionPhase() {
   let since = await get("cautionSince", 0);
   if (!since) {
     since = Date.now();
     await set("cautionSince", since);
   }
+  const boostUntil = await get("cautionBoostUntil", 0);
+  if (Date.now() < boostUntil) return { phase: "warmup", since, until: boostUntil, boosted: true };
   const until = since + CAUTION_DAYS * 86400000;
-  return { phase: Date.now() < until ? "warmup" : "steady", since, until };
+  return { phase: Date.now() < until ? "warmup" : "steady", since, until, boosted: false };
+}
+
+/** Rythme très prudent pendant 48 h (on = true), ou retour immédiat au rythme normal (on = false). */
+export async function setCautionBoost(on) {
+  await set("cautionBoostUntil", on ? Date.now() + 48 * 3600000 : 0);
+  return cautionPhase();
+}
+
+/** Vérification Vinted : deux en moins de 6 h, et le rythme très prudent revient pour 48 h. */
+export async function noteVintedCheck() {
+  const now = Date.now();
+  const list = (await get("vintedChecks", [])).filter((t) => now - t < 6 * 3600000);
+  list.push(now);
+  await set("vintedChecks", list);
+  if (list.length >= 2 && (await get("cautionBoostUntil", 0)) < now) {
+    await set("cautionBoostUntil", now + 48 * 3600000);
+    return true;
+  }
+  return false;
 }
 
 function clampSection(section, limits = {}) {

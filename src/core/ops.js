@@ -1,7 +1,7 @@
 // Opérations sur un compte, appelées par le tableau de bord. Partagées entre l'extension et le serveur cloud :
 // pour un compte dans le cloud, l'extension transmet l'appel au serveur, qui exécute la même fonction.
 import { call } from "../lib/vinted.js";
-import { getAcc, setAcc, updateAcc, getConfig, setConfig, getSettings, log } from "../lib/storage.js";
+import { getAcc, setAcc, updateAcc, getConfig, setConfig, getSettings, log, setCautionBoost } from "../lib/storage.js";
 import { uuid, humanDelay } from "../lib/util.js";
 import * as repost from "../features/repost.js";
 import * as retouch from "../features/retouch.js";
@@ -35,6 +35,7 @@ export function accountOps(uid) {
     repostQueueEntry: (id) => repost.queueEntry(uid, id),
     repostEditQueued: (id, patch) => repost.editQueued(uid, id, patch),
     restoreSkus: (dryRun) => repost.restoreSkus(uid, { dryRun }),
+    cautionBoost: (on) => setCautionBoost(!!on),
     retouchPreview: (id, photoId) => retouch.preview(uid, id, photoId),
     retouchCurrent: (id) => retouch.current(uid, id),
     retouchAccept: (id) => retouch.accept(uid, id),

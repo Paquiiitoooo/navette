@@ -904,8 +904,12 @@ function cautionNotice(c) {
     ["Baisse de prix", `annonce de ${L.priceDrop.minAgeDays.min} jours au moins, tous les ${L.priceDrop.everyDays.min} jours, ${L.priceDrop.percent.max} % au plus, jamais sous ${L.priceDrop.minPercentOfOriginal.min} % du prix de départ`],
     ["Demande d'évaluation", `${L.postSale.reviewDelayDays.min} jours après la vente`],
   ];
-  return `<section class="panel pad section"><h2 style="margin:0">${c.phase === "warmup" ? `Rythme très prudent jusqu'au ${until}` : "Rythme prudent"}</h2>
-    <p class="muted small" style="margin:4px 0 10px">${c.phase === "warmup" ? "Pendant 7 jours, toutes les automatisations tournent au ralenti, puis passent au rythme prudent durable." : "Limites durables pour éviter les vérifications anti-robot de Vinted."} Un réglage plus lent ci-dessous est respecté ; un réglage plus rapide est ramené à ces limites.</p>
+  const untilTxt = c.boosted ? new Date(c.until).toLocaleString("fr-FR", { weekday: "long", hour: "2-digit", minute: "2-digit" }) : until;
+  rows.push(["Toutes les mises en ligne", "entre 9 h et 21 h seulement ; 3 annonces par heure au plus ; une republication toutes les 2 h, 12 par jour au plus"]);
+  return `<section class="panel pad section"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">
+    <h2 style="margin:0">${c.phase === "warmup" ? `Rythme très prudent jusqu'${c.boosted ? "à " : "au "}${untilTxt}` : "Rythme prudent"}</h2>
+    ${c.boosted ? `<button class="btn small" data-boost="off">Revenir au rythme normal</button>` : `<button class="btn small" data-boost="on" title="En cas de vérifications Vinted répétées">Rythme très prudent 48 h</button>`}</div>
+    <p class="muted small" style="margin:4px 0 10px">${c.boosted ? "Vérifications Vinted répétées (ou choix manuel) : 48 h au ralenti, puis retour automatique au rythme normal." : c.phase === "warmup" ? "Pendant 7 jours, toutes les automatisations tournent au ralenti, puis passent au rythme prudent durable." : "Limites durables pour éviter les vérifications anti-robot de Vinted."} Un réglage plus lent ci-dessous est respecté ; un réglage plus rapide est ramené à ces limites.</p>
     <table class="small"><tbody>${rows.map(([k, v]) => `<tr><td style="padding:3px 16px 3px 0;white-space:nowrap"><b>${k}</b></td><td style="padding:3px 0">${v}</td></tr>`).join("")}</tbody></table></section>`;
 }
 
@@ -919,7 +923,7 @@ async function automationsView(root, s) {
     <p class="notice">${s.account.mode === "cloud"
       ? "Ce compte tourne sur le serveur cloud, avec une pause aléatoire entre chaque action."
       : "Les actions partent de votre navigateur, avec une pause aléatoire entre chacune. Laissez Chrome ouvert pour qu'elles tournent."}</p>
-    ${cautionNotice(cfg.caution)}
+    <div id="caution">${cautionNotice(cfg.caution)}</div>
 
     ${robot("repost", "Republication automatique", "Recrée les annonces qui n'intéressent personne (aucun favori, aucune conversation, quel que soit le nombre de vues) puis supprime l'ancienne, pour les remettre en tête des recherches. Les autres ne sont jamais touchées.",
       num("repost.intervalHours", "Republier après", "Âge minimum d'une annonce avant de la republier.", "heures") +
@@ -1010,6 +1014,12 @@ async function automationsView(root, s) {
     renderRules();
   };
 
+  // Rythme très prudent 48 h, ou retour au rythme normal : un clic.
+  for (const b of $$("[data-boost]", root))
+    b.onclick = async (e) => {
+      const c = await busy(e.target, () => bg("cautionBoost", b.dataset.boost === "on"), b.dataset.boost === "on" ? "Rythme très prudent pendant 48 h." : "Retour au rythme normal.");
+      if (c) automationsView(root, s);
+    };
   $("#save").onclick = async (e) => {
     for (const el of $$("[data-path]", root)) {
       const v = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value;
