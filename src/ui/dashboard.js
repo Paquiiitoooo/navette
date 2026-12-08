@@ -890,6 +890,25 @@ function setPath(obj, path, v) {
 const VARS_HELP = "Variables : {prenom}, {pseudo}, {article}, {prix}, {prix_offre}, {reduction}. Écrivez {Bonjour|Salut} pour varier au hasard.";
 const pct = (a, b) => (b ? `${Math.round((a / b) * 100)} %` : "—");
 
+// Rythme prudent : limites appliquées à tous les réglages (un réglage plus rapide est ramené à la limite).
+function cautionNotice(c) {
+  if (!c) return "";
+  const L = c.limits;
+  const until = new Date(c.until).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+  const rows = [
+    ["Pause entre deux actions", `${L.settings.delayMin.min} à ${L.settings.delayMax.min} s au moins`],
+    ["Publication", `une toutes les ${L.publish.intervalMinutes.min} min au moins, ${L.publish.maxPerDay.max} par jour au plus`],
+    ["Republication", `après ${L.repost.intervalHours.min / 24} jours en ligne, ${L.repost.perRun.max} par passage, un passage toutes les ${L.repost.runEveryMinutes.min / 60} h, ${L.repost.queueMinutes.min} min entre deux en file`],
+    ["Messages aux favoris", `${L.favourites.delayMinutes.min} min après le favori, ${L.favourites.maxPerDay.max} par jour au plus`],
+    ["Négociation", `${L.negotiation.maxPerDay.max} par jour au plus`],
+    ["Baisse de prix", `annonce de ${L.priceDrop.minAgeDays.min} jours au moins, tous les ${L.priceDrop.everyDays.min} jours, ${L.priceDrop.percent.max} % au plus, jamais sous ${L.priceDrop.minPercentOfOriginal.min} % du prix de départ`],
+    ["Demande d'évaluation", `${L.postSale.reviewDelayDays.min} jours après la vente`],
+  ];
+  return `<section class="panel pad section"><h2 style="margin:0">${c.phase === "warmup" ? `Rythme très prudent jusqu'au ${until}` : "Rythme prudent"}</h2>
+    <p class="muted small" style="margin:4px 0 10px">${c.phase === "warmup" ? "Pendant 7 jours, toutes les automatisations tournent au ralenti, puis passent au rythme prudent durable." : "Limites durables pour éviter les vérifications anti-robot de Vinted."} Un réglage plus lent ci-dessous est respecté ; un réglage plus rapide est ramené à ces limites.</p>
+    <table class="small"><tbody>${rows.map(([k, v]) => `<tr><td style="padding:3px 16px 3px 0;white-space:nowrap"><b>${k}</b></td><td style="padding:3px 0">${v}</td></tr>`).join("")}</tbody></table></section>`;
+}
+
 async function automationsView(root, s) {
   const [cfg, ab, settings] = await Promise.all([bg("getConfig"), bg("getData", "abStats", { variants: {} }), bg("getSettings")]);
   const abRows = Object.entries(ab.variants || {});
@@ -900,6 +919,7 @@ async function automationsView(root, s) {
     <p class="notice">${s.account.mode === "cloud"
       ? "Ce compte tourne sur le serveur cloud, avec une pause aléatoire entre chaque action."
       : "Les actions partent de votre navigateur, avec une pause aléatoire entre chacune. Laissez Chrome ouvert pour qu'elles tournent."}</p>
+    ${cautionNotice(cfg.caution)}
 
     ${robot("repost", "Republication automatique", "Recrée les annonces qui n'intéressent personne (aucun favori, aucune conversation, quel que soit le nombre de vues) puis supprime l'ancienne, pour les remettre en tête des recherches. Les autres ne sont jamais touchées.",
       num("repost.intervalHours", "Republier après", "Âge minimum d'une annonce avant de la republier.", "heures") +

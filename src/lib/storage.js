@@ -58,37 +58,89 @@ export const DEFAULT_SETTINGS = {
   styleProfiles: "",
   styleSamples: "",
   skuPrefix: "DEP",
-  delayMin: 4,
+  delayMin: 5,
   delayMax: 12,
   keepTabPinned: true,
   seller: { name: "", address: "", siret: "", vat: "", email: "", invoicePrefix: "F" },
 };
 
+// ---------------- Rythme prudent ----------------
+// Après les vérifications anti-robot de Vinted (décembre 2026), toutes les automatisations ralentissent : 7 jours
+// très calmes, puis un rythme prudent durable. Ce sont des limites : un réglage plus lent est gardé, un réglage plus
+// rapide est ramené à la limite. « min » : au moins cette valeur (délais, âges) ; « max » : au plus (volumes).
+const CAUTION_DAYS = 7;
+export const CAUTION = {
+  warmup: {
+    settings: { delayMin: { min: 8 }, delayMax: { min: 20 } },
+    repost: { intervalHours: { min: 168 }, perRun: { max: 2 }, runEveryMinutes: { min: 240 }, queueMinutes: { min: 120 } },
+    favourites: { delayMinutes: { min: 30 }, maxPerDay: { max: 20 } },
+    negotiation: { maxPerDay: { max: 10 } },
+    priceDrop: { minAgeDays: { min: 21 }, everyDays: { min: 10 }, percent: { max: 5 }, minPercentOfOriginal: { min: 60 } },
+    postSale: { reviewDelayDays: { min: 4 } },
+    publish: { intervalMinutes: { min: 40 }, maxPerDay: { max: 5 } },
+  },
+  steady: {
+    settings: { delayMin: { min: 5 }, delayMax: { min: 12 } },
+    repost: { intervalHours: { min: 120 }, perRun: { max: 3 }, runEveryMinutes: { min: 180 }, queueMinutes: { min: 90 } },
+    favourites: { delayMinutes: { min: 15 }, maxPerDay: { max: 30 } },
+    negotiation: { maxPerDay: { max: 20 } },
+    priceDrop: { minAgeDays: { min: 14 }, everyDays: { min: 7 }, percent: { max: 5 }, minPercentOfOriginal: { min: 60 } },
+    postSale: { reviewDelayDays: { min: 3 } },
+    publish: { intervalMinutes: { min: 30 }, maxPerDay: { max: 8 } },
+  },
+};
+
+/** Phase du rythme prudent : { phase: "warmup" | "steady", since, until } (démarre au premier appel). */
+export async function cautionPhase() {
+  let since = await get("cautionSince", 0);
+  if (!since) {
+    since = Date.now();
+    await set("cautionSince", since);
+  }
+  const until = since + CAUTION_DAYS * 86400000;
+  return { phase: Date.now() < until ? "warmup" : "steady", since, until };
+}
+
+function clampSection(section, limits = {}) {
+  const out = { ...section };
+  for (const [k, { min, max }] of Object.entries(limits)) {
+    const v = Number(out[k]);
+    if (!Number.isFinite(v)) continue;
+    if (min !== undefined && v < min) out[k] = min;
+    if (max !== undefined && v > max) out[k] = max;
+  }
+  return out;
+}
+
 export async function getSettings() {
   const s = await get("settings", {});
-  return { ...DEFAULT_SETTINGS, ...s, seller: { ...DEFAULT_SETTINGS.seller, ...(s.seller || {}) } };
+  const merged = { ...DEFAULT_SETTINGS, ...s, seller: { ...DEFAULT_SETTINGS.seller, ...(s.seller || {}) } };
+  const { phase } = await cautionPhase();
+  const clamped = clampSection(merged, CAUTION[phase].settings);
+  if (clamped.delayMax < clamped.delayMin) clamped.delayMax = clamped.delayMin;
+  return clamped;
 }
 
 // Configuration par défaut de chaque automatisation, par compte.
 export const DEFAULT_CONFIG = {
   repost: {
     enabled: false,
-    intervalHours: 24, // âge minimal d'une annonce avant republication
-    perRun: 5, // nombre d'annonces republiées par passage
-    runEveryMinutes: 60,
+    intervalHours: 120, // âge minimal d'une annonce avant republication
+    perRun: 3, // nombre d'annonces republiées par passage
+    runEveryMinutes: 180,
     excludedIds: [], // seules les annonces sans favori ni conversation sont republiées
     rewrite: false, // titre et description réécrits par l'IA à chaque republication
-    queueMinutes: 15, // délai moyen entre deux republications de la file (varié au hasard)
+    queueMinutes: 90, // délai moyen entre deux republications de la file (varié au hasard)
     foldedFirst: true, // pull, t-shirt… : photo du vêtement plié en premier
   },
   favourites: {
     enabled: false,
-    delayMinutes: 10, // attendre X min après le favori avant d'écrire
+    delayMinutes: 15, // attendre X min après le favori avant d'écrire
     sendOffer: true,
     discountPercent: 10,
     minPrice: 0, // ne jamais proposer sous ce prix
     minItemPrice: 0, // condition : seulement les articles au-dessus de ce prix
-    maxPerDay: 80,
+    maxPerDay: 30,
     abTest: false,
     variants: [
       {
@@ -116,7 +168,7 @@ export const DEFAULT_CONFIG = {
     steps: [95, 90, 85], // paliers successifs de contre-offre, en % du prix affiché
     itemFloors: {}, // { itemId: prixPlancher }
     autoAccept: true,
-    maxPerDay: 200,
+    maxPerDay: 20,
   },
   postSale: {
     enabled: false,
@@ -131,20 +183,22 @@ export const DEFAULT_CONFIG = {
     everyDays: 7,
     percent: 5,
     minPercentOfOriginal: 70,
-    minAgeDays: 7,
+    minAgeDays: 14,
     excludedIds: [],
   },
   // File de publication : une annonce toutes les ~intervalMinutes (irrégulier), au plus maxPerDay par jour,
   // entre startHour et endHour, à l'heure du fuseau timeZone.
-  publish: { paused: false, intervalMinutes: 15, maxPerDay: 10, startHour: 18, endHour: 23, timeZone: "Europe/Paris" },
+  publish: { paused: false, intervalMinutes: 30, maxPerDay: 8, startHour: 18, endHour: 23, timeZone: "Europe/Paris" },
   stock: { enabled: false, quantities: {} }, // { itemId: quantité restante après la vente en cours }
   labels: { autoOrder: false },
 };
 
 export async function getConfig(uid) {
   const saved = await getAcc(uid, "config", {});
+  const caution = await cautionPhase();
   const cfg = {};
-  for (const [k, v] of Object.entries(DEFAULT_CONFIG)) cfg[k] = { ...v, ...(saved[k] || {}) };
+  for (const [k, v] of Object.entries(DEFAULT_CONFIG)) cfg[k] = clampSection({ ...v, ...(saved[k] || {}) }, CAUTION[caution.phase][k]);
+  cfg.caution = { ...caution, limits: CAUTION[caution.phase] }; // pour l'affichage ; jamais relu depuis la sauvegarde
   return cfg;
 }
 
