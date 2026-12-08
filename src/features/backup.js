@@ -53,7 +53,7 @@ export async function restore(uid, itemId, overrides = {}) {
     for (const url of b.photos) photos.push(await toDataUrl(url));
   }
   const details = { ...b.details, ...overrides };
-  const created = await call(uid, "createItem", details, photos, overrides.price);
+  const created = await call(uid, "createItem", details, photos, overrides.price, { cacheFrom: itemId });
   await setMeta(uid, created.id, { postedAt: Date.now(), restoredFrom: itemId });
   // La photo principale retouchée (effet repassé) est reprise telle quelle : la nouvelle annonce ne sera pas retouchée à nouveau.
   if (await isIroned(uid, itemId)) await markIroned(uid, created.id);

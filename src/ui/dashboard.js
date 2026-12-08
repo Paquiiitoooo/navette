@@ -1107,6 +1107,8 @@ async function settingsView(root, s) {
         <input id="capsolverKey" type="password" placeholder="CAP-…" autocomplete="off"/></div>
       <div class="form-row"><span class="label">Résolution automatique des captchas<span class="help">Sans clé ou après un échec, Navette met l'annonce en pause et vous laisse faire la vérification à la main.</span></span>
         <div><label class="row small" style="gap:8px;cursor:pointer"><input id="capsolverEnabled" type="checkbox"/> Activée</label></div></div>
+      <div class="form-row"><label class="label" for="photoCacheEnabled">Cache des photos<span class="help">À la republication, les photos déjà envoyées à Vinted pour cette annonce sont réutilisées au lieu d'être renvoyées : quelques dizaines de Ko au lieu de 15 à 20 Mo par annonce sur le proxy. Si Vinted refuse, les photos sont renvoyées normalement. Le journal d'activité (« Cache photo ») montre le taux de réutilisation.</span></label>
+        <div><label class="row small" style="gap:8px;cursor:pointer"><input id="photoCacheEnabled" type="checkbox"/> Activé</label></div></div>
     </div></section>
 
     <section class="section"><h2>Intelligence artificielle</h2><p class="muted" style="margin:2px 0 0">Utilisée pour la négociation et pour rédiger les annonces à partir des photos.</p><div class="form" style="margin-top:12px">
@@ -1152,6 +1154,7 @@ async function settingsView(root, s) {
   $$("[data-seller]", root).forEach((el) => (el.value = settings.seller[el.dataset.seller] || ""));
   $("#geminiKey").value = settings.geminiKey || "";
   $("#capsolverEnabled").checked = !!settings.capsolverEnabled;
+  $("#photoCacheEnabled").checked = !!settings.photoCacheEnabled;
   bindPending(root);
 
   const read = () => ({
@@ -1165,6 +1168,7 @@ async function settingsView(root, s) {
     geminiKey: $("#geminiKey").value.trim(),
     capsolverKey: $("#capsolverKey").value.trim(),
     capsolverEnabled: $("#capsolverEnabled").checked,
+    photoCacheEnabled: $("#photoCacheEnabled").checked,
     ironMain: false,
     aiModel: $("#aiModel").value,
     listingFooter: $("#listingFooter").value,

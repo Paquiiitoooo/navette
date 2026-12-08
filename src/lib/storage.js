@@ -47,6 +47,7 @@ export const DEFAULT_SETTINGS = {
   geminiKey: "", // clé Google pour la retouche des photos (effet repassé)
   capsolverKey: "", // clé API CapSolver (vérifications DataDome)
   capsolverEnabled: false, // résolution automatique des captchas
+  photoCacheEnabled: false, // republication : photos déjà envoyées réutilisées au lieu d'être renvoyées
   ironMain: false, // photo principale retouchée : plis lissés
   cloudUrl: "",
   cloudToken: "",

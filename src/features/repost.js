@@ -161,7 +161,7 @@ export async function repostItem(uid, itemId, { price, rewrite, firstPhotoId, ir
   // On crée d'abord la nouvelle annonce, on ne supprime l'ancienne qu'en cas de succès.
   const base = { ...details, description: withSkuLine(details.description, await skuOf(uid, itemId, details)) };
   const src = rewrite ? await rewritten(uid, base) : base;
-  const created = await call(uid, "createItem", src, photos, price);
+  const created = await call(uid, "createItem", src, photos, price, { cacheFrom: itemId });
   await pace.note(uid, "repost");
   created.rewritten = src !== base;
   created.folded = folded;

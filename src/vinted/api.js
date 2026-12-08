@@ -5,6 +5,9 @@
 // web de Vinted ; si Vinted en change une, il suffit de la corriger ici (onglet "Diagnostic" du
 // tableau de bord pour tester les routes de lecture).
 
+import { getSettings, log } from "../lib/storage.js";
+import * as photoCache from "../lib/photoCache.js";
+
 // Marque « Sans marque » du formulaire de Vinted (GET /brands/1 : slug « emptybrand »).
 export const NO_BRAND_ID = 1;
 
@@ -257,9 +260,7 @@ export function createClient(transport) {
     return data.id ?? data.photo?.id;
   }
 
-  async function createItem(src, photoSources, price) {
-    const photoIds = [];
-    for (const p of photoSources) photoIds.push(await uploadPhoto(p));
+  async function postItem(src, photoIds, price) {
     const body = buildItemPayload(src, { photoIds, price });
     // Le formulaire de Vinted n'envoie plus size_id ni status_id : taille, état et matière passent par item_attributes.
     body.item.size_id = null;
@@ -267,6 +268,56 @@ export function createClient(transport) {
     if (src.material_ids?.length) body.item.item_attributes.push({ code: "material", ids: src.material_ids.map(Number) });
     const data = await api.post(ROUTES.createItem(), body);
     return data.item;
+  }
+
+  /**
+   * Crée une annonce. opts.cacheFrom : annonce d'origine (republication, remise en ligne) dont les photos déjà
+   * envoyées à Vinted peuvent être réutilisées sans les renvoyer (réglage « Cache des photos »). Le cache ne fait
+   * jamais échouer une publication : si Vinted refuse les identifiants réutilisés, tout est renvoyé normalement.
+   */
+  async function createItem(src, photoSources, price, opts = {}) {
+    const uid = transport.uid;
+    const useCache = !!uid && !!(await getSettings().catch(() => ({}))).photoCacheEnabled;
+    if (!useCache) {
+      const photoIds = [];
+      for (const p of photoSources) photoIds.push(await uploadPhoto(p));
+      return postItem(src, photoIds, price);
+    }
+
+    const hashes = [];
+    for (const p of photoSources) hashes.push(await photoCache.hashOf(p).catch(() => ""));
+    const known = await photoCache.lookup(uid, opts.cacheFrom).catch(() => ({}));
+    const ref = opts.cacheFrom || "nouvelle";
+    const uploadFresh = async (k) => uploadPhoto(await photoCache.compress(photoSources[k]));
+
+    const photoIds = [];
+    const reused = [];
+    for (let k = 0; k < photoSources.length; k++) {
+      const hit = hashes[k] && known[hashes[k]];
+      if (hit) {
+        photoIds.push(hit);
+        reused.push(k);
+        await log(uid, "Cache photo", `Cache photo — réutilisée (annonce ${ref})`);
+      } else {
+        photoIds.push(await uploadFresh(k));
+        await log(uid, "Cache photo", `Cache photo — absente, upload (annonce ${ref})`);
+      }
+    }
+
+    let item;
+    try {
+      item = await postItem(src, photoIds, price);
+    } catch (e) {
+      // Vérification anti-robot, limite de débit, session : rien à voir avec le cache, on n'insiste pas.
+      if (!reused.length || e.status === 401 || e.status === 403 || e.status === 429) throw e;
+      for (const k of reused) {
+        photoIds[k] = await uploadFresh(k);
+        await log(uid, "Cache photo", `Cache photo — réutilisation refusée, upload (annonce ${ref})`, "warn");
+      }
+      item = await postItem(src, photoIds, price);
+    }
+    if (item?.id) await photoCache.store(uid, item.id, hashes.map((hash, k) => ({ hash, photoId: photoIds[k] }))).catch(() => {});
+    return item;
   }
 
   async function updateItem(id, changes) {
