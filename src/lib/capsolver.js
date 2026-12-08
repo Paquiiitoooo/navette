@@ -47,8 +47,18 @@ export async function solveDataDome({ captchaUrl, websiteUrl, userAgent, proxy }
   const { capsolverKey } = await getSettings();
   if (!capsolverKey) throw new Error("clé CapSolver absente des réglages");
 
+  // CapSolver attend le proxy au format positionnel hôte:port:identifiant:motdepasse, sans schéma.
+  const proxyField = (() => {
+    try {
+      const u = new URL(proxy);
+      return `${u.hostname}:${u.port}:${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}`;
+    } catch {
+      return proxy;
+    }
+  })();
+
   const task = { type: "DataDomeSliderTask", websiteUrl, captchaUrl, userAgent };
-  if (proxy) task.proxy = proxy;
+  if (proxyField) task.proxy = proxyField;
 
   const created = await post("/createTask", { clientKey: capsolverKey, task });
   if (created.errorId) {
