@@ -1073,6 +1073,10 @@ async function settingsView(root, s) {
       <div class="form-row"><label class="label" for="currency">Devise</label><input id="currency"/></div>
       <div class="form-row"><label class="label" for="delayMin">Pause entre deux actions<span class="help">Durée minimum et maximum, tirée au hasard à chaque action.</span></label>
         <div class="unit"><input id="delayMin" type="number"/><span>à</span><input id="delayMax" type="number"/><span>s</span></div></div>
+      <div class="form-row"><label class="label" for="capsolverKey">Clé API CapSolver<span class="help">Résout automatiquement les vérifications anti-robot de Vinted, avec le proxy du compte. À créer sur capsolver.com, puis créditer le compte : environ 1 à 3 millièmes d'euro par vérification.</span></label>
+        <input id="capsolverKey" type="password" placeholder="CAP-…" autocomplete="off"/></div>
+      <div class="form-row"><span class="label">Résolution automatique des captchas<span class="help">Sans clé ou après un échec, Navette met l'annonce en pause et vous laisse faire la vérification à la main.</span></span>
+        <div><label class="row small" style="gap:8px;cursor:pointer"><input id="capsolverEnabled" type="checkbox"/> Activée</label></div></div>
     </div></section>
 
     <section class="section"><h2>Intelligence artificielle</h2><p class="muted" style="margin:2px 0 0">Utilisée pour la négociation et pour rédiger les annonces à partir des photos.</p><div class="form" style="margin-top:12px">
@@ -1114,9 +1118,10 @@ async function settingsView(root, s) {
         .join("")}
     </div></section>`;
 
-  for (const k of ["domain", "currency", "delayMin", "delayMax", "anthropicKey", "anthropicWorkspace", "aiModel", "descStyle", "styleProfiles", "styleSamples", "listingFooter", "cloudUrl", "cloudToken"]) $(`#${k}`).value = settings[k] ?? "";
+  for (const k of ["domain", "currency", "delayMin", "delayMax", "capsolverKey", "anthropicKey", "anthropicWorkspace", "aiModel", "descStyle", "styleProfiles", "styleSamples", "listingFooter", "cloudUrl", "cloudToken"]) $(`#${k}`).value = settings[k] ?? "";
   $$("[data-seller]", root).forEach((el) => (el.value = settings.seller[el.dataset.seller] || ""));
   $("#geminiKey").value = settings.geminiKey || "";
+  $("#capsolverEnabled").checked = !!settings.capsolverEnabled;
   bindPending(root);
 
   const read = () => ({
@@ -1128,6 +1133,8 @@ async function settingsView(root, s) {
     anthropicKey: $("#anthropicKey").value.trim(),
     anthropicWorkspace: $("#anthropicWorkspace").value.trim(),
     geminiKey: $("#geminiKey").value.trim(),
+    capsolverKey: $("#capsolverKey").value.trim(),
+    capsolverEnabled: $("#capsolverEnabled").checked,
     ironMain: false,
     aiModel: $("#aiModel").value,
     listingFooter: $("#listingFooter").value,

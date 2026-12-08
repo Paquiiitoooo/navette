@@ -45,6 +45,8 @@ export const DEFAULT_SETTINGS = {
   anthropicKey: "",
   anthropicWorkspace: "",
   geminiKey: "", // clé Google pour la retouche des photos (effet repassé)
+  capsolverKey: "", // clé API CapSolver (vérifications DataDome)
+  capsolverEnabled: false, // résolution automatique des captchas
   ironMain: false, // photo principale retouchée : plis lissés
   cloudUrl: "",
   cloudToken: "",

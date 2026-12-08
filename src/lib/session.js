@@ -8,9 +8,10 @@
 //   dans l'URL ; une règle declarativeNetRequest propre à chaque compte y injecte ses cookies.
 //   Le navigateur et ses onglets ne sont jamais touchés, et plusieurs comptes peuvent travailler en même temps.
 // - les cookies renouvelés par Vinted (Set-Cookie) sont relus via webRequest et remis dans le coffre.
-import { get, set, update, getAcc, setAcc, deleteAccountData, log } from "./storage.js";
+import { get, set, update, getAcc, setAcc, deleteAccountData, getSettings, log } from "./storage.js";
 import { createClient, VintedError } from "../vinted/api.js";
 import { tabFetch } from "./tab-bridge.js";
+import { captchaUrlOf, solveDataDome } from "./capsolver.js";
 
 const MARK = "__vx";
 const RESOURCE_TYPES = ["xmlhttprequest", "other"];
@@ -196,6 +197,69 @@ export async function isBrowserAccount(acc) {
 // le nouveau cookie est posé dans Chrome, pas dans la copie de session du coffre. On le reprend du navigateur pour
 // que la vérification faite par le vendeur vaille aussi pour les envois de Navette (même appareil, même connexion).
 const DD = "datadome";
+const solving = new Set();
+const failedAt = new Map();
+
+async function setBrowserCookie(domain, name, value) {
+  const host = baseDomain(domain);
+  await chrome.cookies
+    .set({
+      url: `https://${host}/`,
+      name,
+      value,
+      domain: `.${host}`,
+      path: "/",
+      secure: true,
+      sameSite: "lax",
+      expirationDate: Math.floor(Date.now() / 1000) + 86400,
+    })
+    .catch(() => {});
+}
+
+// Tente de résoudre un 403 DataDome. true si un cookie neuf a été posé et que l'appel peut être rejoué.
+async function solveCaptcha(uid, acc, body) {
+  const { capsolverKey, capsolverEnabled } = await getSettings();
+  const skip = async (why) => {
+    await log(uid, "Vérification", `403 sans résolution : ${why}`, "warn");
+    return false;
+  };
+  if (!capsolverEnabled) return skip("résolution désactivée dans les Réglages");
+  if (!capsolverKey) return skip("aucune clé CapSolver enregistrée");
+  if (solving.has(uid)) return skip("une résolution est déjà en cours pour ce compte");
+  const wait = 60000 - (Date.now() - (failedAt.get(uid) || 0));
+  if (wait > 0) return skip(`nouvelle tentative possible dans ${Math.ceil(wait / 1000)} s`);
+  const url = captchaUrlOf(body);
+  if (!url) return skip("aucune URL de vérification dans la réponse");
+  const proxy = acc.proxy || null;
+  if (!proxy) return skip("aucun proxy sur ce compte (CapSolver l'exige pour DataDome)");
+
+  solving.add(uid);
+  const browser = await isBrowserAccount(acc).catch(() => false);
+  await log(uid, "Vérification", `Résolution CapSolver lancée via ${acc.proxyHost || "proxy du compte"} sur ${url.slice(0, 90)}…`);
+  try {
+    const value = await solveDataDome({
+      captchaUrl: url,
+      websiteUrl: `https://${acc.domain}/`,
+      userAgent: browser ? navigator.userAgent : acc.userAgent || navigator.userAgent,
+      proxy,
+    });
+    await patchAccount(uid, (a) => ({
+      cookies: [...(a.cookies || []).filter((c) => c.name !== DD), { name: DD, value }],
+    }));
+    // Compte du navigateur : le cookie doit aussi exister dans Chrome, sinon l'onglet reste défié.
+    if (browser) await setBrowserCookie(acc.domain, DD, value);
+    failedAt.delete(uid);
+    await log(uid, "Vérification", "Captcha DataDome résolu par CapSolver.");
+    return true;
+  } catch (e) {
+    failedAt.set(uid, Date.now());
+    await log(uid, "Vérification", `CapSolver : ${e.message}`, "warn");
+    return false;
+  } finally {
+    solving.delete(uid);
+  }
+}
+
 let ddCheckedAt = 0;
 export async function adoptVerification(uid, force = false) {
   if (!force && Date.now() - ddCheckedAt < 60000) return false;
@@ -255,8 +319,12 @@ async function request(uid, method, path, body, retry = true) {
     data = text;
   }
 
-  if (res.status === 401 || res.status === 403) {
+if (res.status === 401 || res.status === 403) {
     if (retry) {
+      if (res.status === 403) await log(uid, "Vérification", `Vinted a répondu 403 sur ${path}.`, "warn");
+      if (res.status === 403 && (await solveCaptcha(uid, acc, data))) {
+        return request(uid, method, path, body, false);
+      }
       await refreshCsrf(uid);
       return request(uid, method, path, body, false);
     }
@@ -300,13 +368,19 @@ const langOf = (domain = "") => LANGS[String(domain).split(".").pop()] || "en";
 
 // Service de suggestions du formulaire de mise en ligne (prix, articles vendus), hébergé sur api.<domaine>.
 // Passerelle api.<domaine> du site (messagerie, suggestions du formulaire…), avec les cookies du compte.
-async function gateway(uid, method, path, body) {
+async function gateway(uid, method, path, body, retry = true) {
   const acc = await getAccount(uid);
   const url = `https://api.${baseDomain(acc.domain)}${path}`;
   const init = { method, headers: { "content-type": "application/json", accept: "application/json", "accept-language": langOf(acc.domain), platform: "web", "x-next-app": "marketplace-web" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
   const res = (await isBrowserAccount(acc)) ? await fetch(url, { ...init, credentials: "include" }) : await fetch(markUrl(acc, url), { ...init, credentials: "omit" });
   const text = await res.text();
-  if (!res.ok) throw new VintedError(res.status, text.slice(0, 200), path);
+  if (!res.ok) {
+    if (res.status === 403 && retry) {
+      await log(uid, "Vérification", `Vinted a répondu 403 sur ${path}.`, "warn");
+      if (await solveCaptcha(uid, acc, text)) return gateway(uid, method, path, body, false);
+    }
+    throw new VintedError(res.status, text.slice(0, 200), path);
+  }
   return text ? JSON.parse(text) : {};
 }
 

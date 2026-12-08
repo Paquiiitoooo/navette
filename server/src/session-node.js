@@ -2,8 +2,9 @@
 // Chaque compte garde ses cookies, son user-agent (celui du navigateur de l'utilisateur) et, s'il en a un,
 // son proxy : toutes ses requêtes vers Vinted sortent par ce proxy, avec une IP qui lui est propre.
 import { fetch, ProxyAgent, FormData as UndiciFormData } from "undici";
-import { get, update } from "../../src/lib/storage.js";
 import { createClient, VintedError } from "../../src/vinted/api.js";
+import { get, update, getSettings, log } from "../../src/lib/storage.js";
+import { captchaUrlOf, solveDataDome } from "../../src/lib/capsolver.js";
 
 const DEFAULT_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
@@ -103,6 +104,49 @@ async function mergeCookies(uid, lines) {
     }
     return { cookies: [...jar.values()], cookiesUpdatedAt: Date.now() };
   });
+}
+
+const solving = new Set();
+const failedAt = new Map();
+
+async function solveCaptcha(uid, body) {
+  const { capsolverKey, capsolverEnabled } = await getSettings();
+  const skip = async (why) => {
+    await log(uid, "Vérification", `403 sans résolution : ${why}`, "warn");
+    return false;
+  };
+  if (!capsolverEnabled) return skip("résolution désactivée dans les Réglages");
+  if (!capsolverKey) return skip("aucune clé CapSolver enregistrée");
+  if (solving.has(uid)) return skip("une résolution est déjà en cours pour ce compte");
+  const wait = 60000 - (Date.now() - (failedAt.get(uid) || 0));
+  if (wait > 0) return skip(`nouvelle tentative possible dans ${Math.ceil(wait / 1000)} s`);
+  const url = captchaUrlOf(body);
+  if (!url) return skip("aucune URL de vérification dans la réponse");
+
+  solving.add(uid);
+  try {
+    const acc = await getAccount(uid);
+    await log(uid, "Vérification", `Résolution CapSolver lancée via ${acc.proxyHost || "sans proxy"} sur ${url.slice(0, 90)}…`);
+    const value = await solveDataDome({
+      captchaUrl: url,
+      websiteUrl: `https://${acc.domain}/`,
+      userAgent: acc.userAgent || DEFAULT_UA,
+      // Le cookie est lié à l'IP du proxy : il doit être collant.
+      proxy: acc.proxy || null,
+    });
+    await patchAccount(uid, (a) => ({
+      cookies: [...(a.cookies || []).filter((c) => c.name !== "datadome"), { name: "datadome", value }],
+    }));
+    failedAt.delete(uid);
+    await log(uid, "Vérification", "Captcha DataDome résolu par CapSolver.");
+    return true;
+  } catch (e) {
+    failedAt.set(uid, Date.now());
+    await log(uid, "Vérification", `CapSolver : ${e.message}`, "warn");
+    return false;
+  } finally {
+    solving.delete(uid);
+  }
 }
 
 async function refreshCsrf(uid) {
@@ -208,7 +252,10 @@ async function request(uid, method, path, body, retry = true) {
   }
   if (res.status === 401 || res.status === 403) {
     if (retry) {
-      // Jeton refusé : on le renouvelle (et le jeton CSRF avec), puis on réessaie une fois.
+      if (res.status === 403) await log(uid, "Vérification", `Vinted a répondu 403 sur ${path}.`, "warn");
+      if (res.status === 403 && (await solveCaptcha(uid, data))) {
+        return request(uid, method, path, body, false);
+      }
       if (res.status === 401) await refreshSession(uid);
       await refreshCsrf(uid).catch(() => {});
       return request(uid, method, path, body, false);

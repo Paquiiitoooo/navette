@@ -31,7 +31,8 @@
     "https://*.vinted.com/*",
     "https://*.vinted.net/*",
     "https://api.anthropic.com/*",
-    "https://generativelanguage.googleapis.com/*"
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.capsolver.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*",

@@ -3,26 +3,18 @@
 // un bandeau explique quoi faire, et tout reprend quand le vendeur clique sur « Reprendre » (ou, au plus tôt,
 // après une longue pause, pour un seul essai).
 import { getAcc, setAcc, log } from "../lib/storage.js";
+import { captchaUrlOf } from "../lib/capsolver.js";
 
 const KEY = "vintedCheck"; // { at, where } tant que la pause dure
 const AUTO_RETRY = 6 * 3600000; // un seul nouvel essai automatique au bout de 6 heures
 
+// Page de vérification demandée par DataDome. Seule cette adresse est gardée et proposée au vendeur.
+export const captchaUrl = captchaUrlOf;
+
 export const isCaptcha = (e) => e?.status === 403 && /captcha-delivery|datadome|captcha/i.test(`${e.message} ${typeof e.body === "string" ? e.body : JSON.stringify(e.body || "")}`);
 
-// Page de vérification que Vinted a demandée (hébergée par DataDome). Seule cette adresse est gardée et proposée :
-// le vendeur l'ouvre et fait lui-même la vérification ; elle vaut ensuite pour tout vinted.fr dans son navigateur.
-export function captchaUrl(e) {
-  const raw = (e?.body && typeof e.body === "object" ? e.body.url : "") || `${e?.message || ""}`.match(/https:\/\/geo\.captcha-delivery\.com\/captcha\/\?[^"\s]+/)?.[0] || "";
-  try {
-    const u = new URL(raw);
-    return u.protocol === "https:" && u.hostname === "geo.captcha-delivery.com" ? u.href : "";
-  } catch {
-    return "";
-  }
-}
-
 export const MESSAGE =
-  "Vinted a demandé une vérification anti-robot (captcha) au lieu d'accepter l'annonce. Navette s'est arrêtée pour ne pas aggraver le blocage.";
+  "Vinted a demandé une vérification anti-robot (captcha) au lieu d'accepter l'annonce. Navette a d'abord essayé de la résoudre avec CapSolver, puis s'est arrêtée pour ne pas aggraver le blocage.";
 
 /** Pause en cours ({ at, where }) ou null. Une pause de plus de 6 heures laisse passer un seul essai. */
 export async function blocked(uid) {
