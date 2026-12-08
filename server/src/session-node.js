@@ -126,6 +126,7 @@ async function solveCaptcha(uid, body) {
   solving.add(uid);
   try {
     const acc = await getAccount(uid);
+    await log(uid, "Vérification", `proxy=${acc.proxy ? acc.proxy.replace(/:[^:@]+@/, ":***@") : "ABSENT"} / hôte=${acc.proxyHost || "absent"}`, "warn");
     await log(uid, "Vérification", `Résolution CapSolver lancée via ${acc.proxyHost || "sans proxy"} sur ${url.slice(0, 90)}…`);
     const value = await solveDataDome({
       captchaUrl: url,
