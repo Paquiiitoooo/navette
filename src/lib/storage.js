@@ -48,6 +48,8 @@ export const DEFAULT_SETTINGS = {
   capsolverKey: "", // clé API CapSolver (vérifications DataDome)
   capsolverEnabled: false, // résolution automatique des captchas
   photoCacheEnabled: false, // republication : photos déjà envoyées réutilisées au lieu d'être renvoyées
+  skuLabelSize: "50x30", // étiquettes SKU de l'étiqueteuse
+  skuLabelsAuto: false, // étiquettes imprimées dès que les annonces partent dans la file
   ironMain: false, // photo principale retouchée : plis lissés
   cloudUrl: "",
   cloudToken: "",

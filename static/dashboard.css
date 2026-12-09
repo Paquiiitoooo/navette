@@ -612,3 +612,12 @@ tbody tr:has(input[type="checkbox"]:checked) td { background: color-mix(in srgb,
 .vcheck { margin: 12px 0; padding: 12px 14px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--line)); background: color-mix(in srgb, var(--bad) 7%, var(--surface)); font-size: 13.5px; }
 .vcheck p { margin: 6px 0; }
 .vcheck ol { margin: 4px 0 8px; padding-left: 20px; }
+
+/* Pivoter une photo d'un clic (Créer des annonces) */
+.lph .rot { position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: rgba(10, 14, 24, 0.62); color: #fff; font-size: 15px; line-height: 24px; cursor: pointer; }
+.lph .rot:hover { background: rgba(10, 14, 24, 0.85); }
+.lph .rot:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.lph .rot:disabled { opacity: 0.5; cursor: progress; }
+/* Stock : miniatures plus grandes pour reconnaître l'article */
+.st-table .thumb, #st-body .thumb { width: 56px; height: 74px; object-fit: cover; border-radius: 6px; }
+.st-sku { white-space: nowrap; font-variant-numeric: tabular-nums; }

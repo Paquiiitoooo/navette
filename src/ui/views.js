@@ -266,6 +266,7 @@ export async function salesView(root) {
   if (!orders) orders = await bg("syncOrders");
   const sold = orders.sold;
   const hiddenSold = orders.hiddenSold || [];
+  const returned = orders.returned || [];
 
   root.innerHTML = `<div class="page-head"><div><h1>Ventes et bordereaux</h1>
       <p class="lede" style="margin:0">Sélectionnez les ventes à expédier pour récupérer tous les bordereaux d'un coup.</p></div>
@@ -297,7 +298,16 @@ export async function salesView(root) {
         .join("")}</tbody></table></div></div>`
         : ""
     }
+    ${
+      returned.length
+        ? `<div class="section no-print"><button class="link-btn" id="show-returned">${returned.length} retour${returned.length > 1 ? "s" : ""} ou annulation${returned.length > 1 ? "s" : ""}, non compté${returned.length > 1 ? "s" : ""} dans les finances</button>
+      <div class="panel table-wrap" id="returned-list" hidden style="margin-top:10px"><table><tbody>
+      ${returned.map((o) => `<tr><td><b>${esc(o.title)}</b></td><td class="num money">${eur(o.amount)}</td><td class="small">${fmtDate(o.date)}</td><td class="small">${esc(o.status)}</td></tr>`).join("")}</tbody></table></div></div>`
+        : ""
+    }
     <div id="print" class="panel pad section" hidden></div>`;
+  const showRet = root.querySelector("#show-returned");
+  if (showRet) showRet.onclick = () => (root.querySelector("#returned-list").hidden = !root.querySelector("#returned-list").hidden);
 
   const selected = () => $$("tr[data-tid]", root).filter((tr) => $(".sel", tr).checked).map((tr) => sold.find((o) => o.tid === tr.dataset.tid));
   const status = (t) => ($("#lstatus").textContent = t);

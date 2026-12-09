@@ -3,6 +3,7 @@
 // L'état vit dans le module : il survit aux changements d'onglet du tableau de bord, pas à la fermeture de la page.
 import qrcode from "qrcode-generator";
 import { bg, esc, eur, $, $$, toast, vintedCheckBanner } from "./bg.js";
+import { printSkuLabels } from "./labels.js";
 
 const S = { photos: [], listings: [], phase: "photos", ref: null, style: [], acts: null, activity: null, busy: "", accountId: null, skuFromName: false };
 let seq = 0;
@@ -675,6 +676,7 @@ function renderReview(root) {
       <span class="busy" id="busy">${S.busy ? `<span class="spinner"></span>${esc(S.busy)}` : ""}</span>
       <span class="muted small" id="counts">${countsText()}</span>
       <span class="spacer"></span>
+      <button class="btn ghost" id="print-skus" title="Une étiquette par annonce, avec sa référence et son code-barres">Étiquettes SKU</button>
       <button class="btn ghost" id="publish-now" ${publishable.length && !S.publishing ? "" : "disabled"} title="Publier tout de suite, sans passer par la file">Publier tout de suite</button>
       <button class="btn primary" id="publish" ${publishable.length && !S.publishing ? "" : "disabled"}>Mettre en file ${publishable.length} annonce${publishable.length > 1 ? "s" : ""}</button>
     </div>
@@ -697,6 +699,10 @@ function renderReview(root) {
   };
   $("#publish").onclick = enqueueAll;
   $("#publish-now").onclick = publishAll;
+  $("#print-skus").onclick = () => {
+    const n = printSkuLabels(labelRows(S.listings.filter((l) => l.include)), S.settings?.skuLabelSize);
+    toast(n ? `${n} étiquette${n > 1 ? "s" : ""} envoyée${n > 1 ? "s" : ""} à l'impression.` : "Aucune annonce n'a de référence SKU.");
+  };
 }
 
 function countsText() {
@@ -729,6 +735,7 @@ function renderCard(l) {
     .map(
       (p, i) => `<figure class="lph ${i === 0 ? "main" : ""}" draggable="${!isDone(l)}" data-photo="${p.id}" title="Glisser pour changer l'ordre">
       <img src="${p.url}" alt="" loading="lazy" draggable="false"/>${i === 0 ? `<span class="main-tag">Principale</span>` : ""}
+      ${isDone(l) ? "" : `<button type="button" class="rot" data-photo="${p.id}" aria-label="Pivoter la photo d'un quart de tour" title="Pivoter d'un quart de tour (clic droit : dans l'autre sens)">↻</button>`}
       <select class="move" data-photo="${p.id}" aria-label="Actions sur cette photo" title="Actions sur cette photo"><option value="">⋯</option>
         ${i ? `<option value="first">Mettre en premier</option>` : ""}
         <option value="rot90">Pivoter à droite</option><option value="rot270">Pivoter à gauche</option>
@@ -850,6 +857,21 @@ function bindCommon(el, l) {
         renderReview(S.root);
       }),
   );
+  // Bouton ↻ : un quart de tour à droite au clic, à gauche au clic droit.
+  $$(".rot", el).forEach((btn) => {
+    const turn = async (deg, e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const ph = S.photos.find((x) => x.id === btn.dataset.photo);
+      if (!ph || btn.disabled) return;
+      btn.disabled = true;
+      ph.rotate = (((ph.rotate || 0) + deg) % 360 + 360) % 360;
+      await refreshPreview(ph);
+      renderCard(l);
+    };
+    btn.onclick = (e) => turn(90, e);
+    btn.oncontextmenu = (e) => turn(270, e);
+  });
   // Clic sur une miniature : la photo en grand, avec les autres photos de l'annonce.
   $$(".lph img", el).forEach((img) => {
     img.style.cursor = "zoom-in";
@@ -974,6 +996,7 @@ async function publishAll() {
   setBusy("");
   refreshBar();
   toast(`${done} annonce${done > 1 ? "s" : ""} publiée${done > 1 ? "s" : ""} sur Vinted.`, 5000);
+  if (S.settings?.skuLabelsAuto) printSkuLabels(labelRows(list.filter((l) => l.status === "published")), S.settings.skuLabelSize);
   if (S.listings.every(isDone)) renderReview(S.root);
 }
 
@@ -1022,6 +1045,8 @@ async function enqueueAll() {
   S.publishing = false;
   setBusy("");
   refreshBar();
+  // Impression au dépôt : les étiquettes des annonces mises en file partent tout de suite à l'imprimante.
+  if (S.settings?.skuLabelsAuto) printSkuLabels(labelRows(list.filter((l) => l.status === "enqueued")), S.settings.skuLabelSize);
   const st = await bg("queueState").catch(() => null);
   const c = st?.config;
   toast(
@@ -1029,6 +1054,11 @@ async function enqueueAll() {
     7000,
   );
   if (S.listings.every(isDone)) renderReview(S.root);
+}
+
+// Lignes d'étiquettes SKU d'un lot d'annonces : référence, marque, taille, titre.
+function labelRows(list) {
+  return list.map((l) => ({ sku: l.sku, title: l.title, brand: l.brandTitle || l.brand || "", size: (l.sizes || []).find((s) => s.id === l.sizeId)?.title || "" }));
 }
 
 // ---------- File de publication (étape photos) ----------

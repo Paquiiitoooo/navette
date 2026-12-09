@@ -16,6 +16,8 @@ const STATUS_FR = [
   [/shipped and on its way|order shipped|in transit|on its way/i, "Commande expédiée et en cours d'acheminement !"],
   [/delivered/i, "Colis livré"],
   [/completed successfully|buyer accepted/i, "Commande finalisée : l'acheteur a accepté l'article"],
+  [/return(ed)?.*(refund|accepted|received)|item (was )?returned/i, "Article retourné, remboursement effectué"],
+  [/return (request|requested|in progress)|being returned/i, "Retour en cours"],
   [/cancel+ed.*refund/i, "Annulée, remboursement effectué"],
   [/cancel+ed/i, "Annulée"],
   [/payment (successful|completed)|paid/i, "Payée, bordereau à venir"],
@@ -76,9 +78,16 @@ async function fillPhotos(uid, orders) {
 
 // Ventes retirées par le vendeur (sans rapport avec son activité) : rangées à part dans hiddenSold, elles ne
 // comptent plus dans le tableau de bord ni dans les finances. Les messages après-vente les suivent quand même.
+// Ventes retournées, annulées ou remboursées : rangées à part (returned), elles ne comptent plus nulle part
+// (tableau de bord, finances, analyse, stock). Reconnues au statut Vinted, en français ou en anglais.
+const RETURNED = /annul|rembours|retourn|retour accept|return|refund|cancel/i;
+export const isReturned = (o) => RETURNED.test(o?.status || "") || o?.userStatus === "failed";
+
 function partition(all, hiddenIds) {
   const hidden = new Set(hiddenIds.map(String));
-  return { sold: all.filter((o) => !hidden.has(o.tid)), hiddenSold: all.filter((o) => hidden.has(o.tid)) };
+  const returned = all.filter(isReturned);
+  const kept = all.filter((o) => !isReturned(o));
+  return { sold: kept.filter((o) => !hidden.has(o.tid)), hiddenSold: kept.filter((o) => hidden.has(o.tid)), returned };
 }
 
 // La liste des commandes ne donne plus l'article vendu (novembre 2026) : on le lit dans le détail de la transaction,
@@ -125,7 +134,7 @@ export async function setSalesHidden(uid, tids, hide = true) {
   for (const t of tids) hide ? ids.add(String(t)) : ids.delete(String(t));
   await setAcc(uid, "hiddenSales", [...ids]);
   const orders = await getAcc(uid, "orders", { sold: [], hiddenSold: [], purchased: [] });
-  const next = { ...orders, ...partition([...(orders.sold || []), ...(orders.hiddenSold || [])], [...ids]) };
+  const next = { ...orders, ...partition([...(orders.sold || []), ...(orders.hiddenSold || []), ...(orders.returned || [])], [...ids]) };
   next.sold.sort((a, b) => String(b.date).localeCompare(String(a.date)));
   await setAcc(uid, "orders", next);
   return next;

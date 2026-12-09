@@ -5,6 +5,7 @@ import { getAcc, setAcc, updateAcc, getConfig, setConfig, getSettings, log, setC
 import { uuid, humanDelay } from "../lib/util.js";
 import * as repost from "../features/repost.js";
 import * as retouch from "../features/retouch.js";
+import * as inventory from "../features/inventory.js";
 import * as inbox from "../features/inbox.js";
 import * as sales from "../features/sales.js";
 import * as pricing from "../features/pricing.js";
@@ -36,6 +37,8 @@ export function accountOps(uid) {
     repostEditQueued: (id, patch) => repost.editQueued(uid, id, patch),
     restoreSkus: (dryRun) => repost.restoreSkus(uid, { dryRun }),
     cautionBoost: (on) => setCautionBoost(!!on),
+    stockList: () => inventory.list(uid),
+    stockSet: (key, patch) => inventory.set(uid, key, patch),
     retouchPreview: (id, photoId) => retouch.preview(uid, id, photoId),
     retouchCurrent: (id) => retouch.current(uid, id),
     retouchAccept: (id) => retouch.accept(uid, id),

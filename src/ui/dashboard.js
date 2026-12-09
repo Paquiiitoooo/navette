@@ -5,6 +5,8 @@ import { icon } from "./icons.js";
 import { activityResolver } from "../lib/activities.js";
 import { creatorView } from "./creator.js";
 import { statsView } from "./stats.js";
+import { stockView } from "./stock.js";
+import { LABEL_SIZES } from "./labels.js";
 import { coverPhoto } from "../lib/util.js";
 
 // Modules de la barre de navigation ; Réglages et Diagnostic sont à droite de la barre du haut.
@@ -15,6 +17,7 @@ const NAV = [
   ["messaging", "Messagerie", "messageSquare"],
   ["automations", "Automatisations", "repeat"],
   ["templates", "Programmation", "calendarClock"],
+  ["stock", "Stock", "boxes"],
   ["sales", "Ventes", "package"],
   ["finance", "Finances", "chartColumn"],
   ["stats", "Analyse", "chartLine"],
@@ -32,6 +35,7 @@ const VIEWS = {
   messaging: messagingView,
   templates: templatesView,
   backups: backupsView,
+  stock: stockView,
   sales: salesView,
   finance: financeView,
   stats: statsView,
@@ -1107,6 +1111,10 @@ async function settingsView(root, s) {
         <input id="capsolverKey" type="password" placeholder="CAP-…" autocomplete="off"/></div>
       <div class="form-row"><span class="label">Résolution automatique des captchas<span class="help">Sans clé ou après un échec, Navette met l'annonce en pause et vous laisse faire la vérification à la main.</span></span>
         <div><label class="row small" style="gap:8px;cursor:pointer"><input id="capsolverEnabled" type="checkbox"/> Activée</label></div></div>
+      <div class="form-row"><label class="label" for="skuLabelSize">Étiquettes SKU<span class="help">Format des étiquettes de l'étiqueteuse (Stock, Créer des annonces) : référence, code-barres, marque et taille. Réglez le même format dans les préférences de l'imprimante.</span></label>
+        <select id="skuLabelSize">${Object.entries(LABEL_SIZES).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join("")}</select></div>
+      <div class="form-row"><label class="label" for="skuLabelsAuto">Impression au dépôt<span class="help">Quand des annonces partent dans la file (ou sont publiées), leurs étiquettes SKU s'impriment aussitôt : la fenêtre d'impression s'ouvre, il suffit de valider.</span></label>
+        <div><label class="row small" style="gap:8px;cursor:pointer"><input id="skuLabelsAuto" type="checkbox"/> Activée</label></div></div>
       <div class="form-row"><label class="label" for="photoCacheEnabled">Cache des photos<span class="help">À la republication, les photos déjà envoyées à Vinted pour cette annonce sont réutilisées au lieu d'être renvoyées : quelques dizaines de Ko au lieu de 15 à 20 Mo par annonce sur le proxy. Si Vinted refuse, les photos sont renvoyées normalement. Le journal d'activité (« Cache photo ») montre le taux de réutilisation.</span></label>
         <div><label class="row small" style="gap:8px;cursor:pointer"><input id="photoCacheEnabled" type="checkbox"/> Activé</label></div></div>
     </div></section>
@@ -1155,6 +1163,8 @@ async function settingsView(root, s) {
   $("#geminiKey").value = settings.geminiKey || "";
   $("#capsolverEnabled").checked = !!settings.capsolverEnabled;
   $("#photoCacheEnabled").checked = !!settings.photoCacheEnabled;
+  $("#skuLabelSize").value = settings.skuLabelSize || "50x30";
+  $("#skuLabelsAuto").checked = !!settings.skuLabelsAuto;
   bindPending(root);
 
   const read = () => ({
@@ -1169,6 +1179,8 @@ async function settingsView(root, s) {
     capsolverKey: $("#capsolverKey").value.trim(),
     capsolverEnabled: $("#capsolverEnabled").checked,
     photoCacheEnabled: $("#photoCacheEnabled").checked,
+    skuLabelSize: $("#skuLabelSize").value,
+    skuLabelsAuto: $("#skuLabelsAuto").checked,
     ironMain: false,
     aiModel: $("#aiModel").value,
     listingFooter: $("#listingFooter").value,
