@@ -65,6 +65,14 @@ export async function run(uid) {
     const offer = Math.max(cfg.minPrice, roundPrice(price * (1 - cfg.discountPercent / 100)));
     const variants = cfg.variants.filter((v) => v.text?.trim());
     const variant = cfg.abTest ? pick(variants) : variants[0];
+    // Pas de vraie remise possible (petit prix, arrondi ou prix minimum ≥ prix affiché) : un message
+    // « 7 € au lieu de 7 € » ferait amateur. On n'écrit pas du tout pour ce favori.
+    if (offer >= price && (cfg.sendOffer || /\{prix_offre\}/.test(variant?.text || ""))) {
+      sent[key] = { skipped: "remise", at: Date.now() };
+      await updateAcc(uid, "favSent", {}, (s) => ({ ...s, [key]: sent[key] }));
+      await log(uid, "Favoris", `Pas de message pour « ${item.title} » : la remise donnerait ${offer} € pour un prix de ${price} €`);
+      continue;
+    }
 
     try {
       const user = await call(uid, "getUser", fav.userId).catch(() => null);
@@ -84,8 +92,7 @@ export async function run(uid) {
       let offerNote = "";
       let offerSent = null;
       if (cfg.sendOffer) {
-        if (offer >= price) offerNote = ` (pas d'offre : ${offer} € n'est pas sous le prix affiché)`;
-        else {
+        {
           try {
             let tid = conv.transaction?.id;
             if (!tid) tid = (await call(uid, "conversation", conv.id).catch(() => null))?.transaction?.id;

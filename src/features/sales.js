@@ -144,6 +144,8 @@ export async function setSalesHidden(uid, tids, hide = true) {
 const NOT_YET = /à envoyer|a envoyer|envoyer avant|envoie le colis|to ship|not shipped|bordereau|en attente/i;
 const isShipped = (status) => !NOT_YET.test(status) && /expédié|envoyé|shipped|en transit|en cours de livraison|livré|delivered|en route|point relais|pick-?up/i.test(status);
 const isCompleted = (status) => /terminée?|completed|finalisée?|reçu/i.test(status);
+// « Colis disponible au point relais » ne compte pas : l'acheteur ne l'a pas encore entre les mains.
+const isDelivered = (status) => /colis livré|\bdelivered\b|\blivrée?\b/i.test(status) && !/point relais|pick-?up/i.test(status);
 const HOUR = 3600000;
 
 // Un seul passage à la fois par compte : deux passages en parallèle enverraient chacun le même message.
@@ -210,14 +212,16 @@ async function runOnce(uid) {
           await call(uid, "sendMessage", o.conversationId, renderTemplate(template, vars));
           await humanDelay(delayMin, delayMax);
         };
+        // L'évaluation se demande une fois le colis entre les mains de l'acheteur : commande finalisée, ou colis
+        // livré depuis au moins un jour (le temps de l'essayer). Jamais avant, quel que soit le délai écoulé.
+        const completed = isCompleted(o.status) || o.userStatus === "completed";
+        if (!s.deliveredAt && (completed || isDelivered(o.status))) s.deliveredAt = Date.now();
+        const received = completed || (s.deliveredAt && Date.now() - s.deliveredAt > DAY);
         const lastSent = Math.max(s.thanksAt || 0, s.shippedAt || 0, s.reviewAt || 0);
         const quiet = Date.now() - lastSent > HOUR;
         if (!s.thanksAt && cfg.postSale.thanks) await send("thanksAt", cfg.postSale.thanks);
-        else if (quiet && !s.shippedAt && cfg.postSale.shipped && isShipped(o.status)) await send("shippedAt", cfg.postSale.shipped);
-        else if (quiet && !s.reviewAt && cfg.postSale.review) {
-          const reviewDue = s.thanksAt && Date.now() - s.thanksAt > cfg.postSale.reviewDelayDays * DAY;
-          if (reviewDue || isCompleted(o.status)) await send("reviewAt", cfg.postSale.review);
-        }
+        else if (quiet && !s.shippedAt && cfg.postSale.shipped && isShipped(o.status) && !s.deliveredAt) await send("shippedAt", cfg.postSale.shipped);
+        else if (quiet && !s.reviewAt && cfg.postSale.review && received) await send("reviewAt", cfg.postSale.review);
       }
     } catch (e) {
       await log(uid, "Ventes", `« ${o.title} » : ${e.message}`, "error");

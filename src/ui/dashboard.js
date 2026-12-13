@@ -906,7 +906,7 @@ function cautionNotice(c) {
     ["Messages aux favoris", `${L.favourites.delayMinutes.min} min après le favori, ${L.favourites.maxPerDay.max} par jour au plus`],
     ["Négociation", `${L.negotiation.maxPerDay.max} par jour au plus`],
     ["Baisse de prix", `annonce de ${L.priceDrop.minAgeDays.min} jours au moins, tous les ${L.priceDrop.everyDays.min} jours, ${L.priceDrop.percent.max} % au plus, jamais sous ${L.priceDrop.minPercentOfOriginal.min} % du prix de départ`],
-    ["Demande d'évaluation", `${L.postSale.reviewDelayDays.min} jours après la vente`],
+    ["Demande d'évaluation", "une fois le colis reçu par l'acheteur"],
   ];
   const untilTxt = c.boosted ? new Date(c.until).toLocaleString("fr-FR", { weekday: "long", hour: "2-digit", minute: "2-digit" }) : until;
   rows.push(["Toutes les mises en ligne", "dans la plage horaire de la file de publication (9 h-21 h conseillé, réglable dans « Créer des annonces ») ; 3 annonces par heure au plus ; une republication toutes les 2 h, 12 par jour au plus"]);
@@ -965,8 +965,7 @@ async function automationsView(root, s) {
     ${robot("postSale", "Messages après la vente", "Remerciement, suivi d'expédition et demande d'évaluation, envoyés au bon moment.",
       area("postSale.thanks", "Juste après la vente", "Variables : {prenom}, {article}, {prix}.") +
       area("postSale.shipped", "Quand le colis est expédié") +
-      area("postSale.review", "Demande d'évaluation") +
-      num("postSale.reviewDelayDays", "Demander l'évaluation après", "", "jours"))}
+      area("postSale.review", "Demande d'évaluation", "Envoyée une fois la commande finalisée, ou un jour après la livraison du colis."))}
 
     ${robot("priceDrop", "Baisse de prix automatique", "Baisse progressivement le prix des annonces qui ne partent pas.",
       num("priceDrop.minAgeDays", "Annonces en ligne depuis au moins", "", "jours") +
